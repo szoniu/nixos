@@ -11,6 +11,11 @@ readonly INSTALLER_NAME="NixOS TUI Installer"
 : "${CHECKPOINT_DIR:=/tmp/nixos-installer-checkpoints}"
 : "${CHECKPOINT_DIR_SUFFIX:=/tmp/nixos-installer-checkpoints}"
 : "${CONFIG_FILE:=/tmp/nixos-installer.conf}"
+# The copy on the disk being installed, for --resume. A fixed name: with
+# `--config my.conf` it was saved as my.conf and --resume never found it.
+: "${CONFIG_ON_TARGET:=/tmp/nixos-installer.conf}"
+# Name of the encrypted root. Fixed: the installed system is configured with it.
+LUKS_NAME="cryptroot"
 : "${NIXOS_CONFIG_DIR:=/mnt/etc/nixos}"
 
 # Gum backend
@@ -104,6 +109,9 @@ readonly -a CONFIG_VARS=(
     ESP_REUSE
     ROOT_PARTITION
     SWAP_PARTITION
+    ROOT_UUID       # recorded after partitioning: whose configuration this is,
+    ESP_UUID        # and how --resume knows an ESP or swap on another disk
+    SWAP_UUID       # after the device names changed
     # Hybrid GPU
     HYBRID_GPU
     IGPU_VENDOR

@@ -231,7 +231,6 @@ assert_eq "podsumowanie z układem"        "Subvolumes: @:/"  "$(BTRFS_SUBVOLUME
 _inferred() {
     (
         unset BTRFS_SUBVOLUMES
-        export _INFER_UUID_MAP="${TEST_TMPDIR}/uuid_map"; : > "${_INFER_UUID_MAP}"
         mkdir -p "${TEST_TMPDIR}/inst/etc"
         echo "/dev/fake2  /  btrfs  $1  0 1" > "${TEST_TMPDIR}/inst/etc/fstab"
         _infer_from_fstab "${TEST_TMPDIR}/inst" >/dev/null 2>&1 || true

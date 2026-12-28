@@ -34,6 +34,9 @@ ewarn()  { _log "WARN"  "${YELLOW}" "$@"; }
 eerror() { _log "ERROR" "${RED}"    "$@"; }
 
 die() {
+    # During the phases stderr goes to the log (fd 4 is the terminal). The reason
+    # for stopping has to be on the screen, not only in the file.
+    if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     eerror "$@"
     exit 1
 }

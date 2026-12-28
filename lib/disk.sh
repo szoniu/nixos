@@ -57,28 +57,82 @@ disk_plan_show() {
     done
 }
 
+# _plan_luks_setup — Queue the LUKS container for partition $1
+#
+# Always a NEW container. mkfs follows in the same plan, so whatever the partition
+# holds is lost either way — but a header left by a previous encrypted system at
+# the same place used to be opened with the new passphrase instead, which failed
+# after the partition table had already been rewritten (void#45). Going on with an
+# existing installation is not decided here: --resume never gets to a disk plan.
 _plan_luks_setup() {
     local part="$1"
+
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         disk_plan_add "Setup LUKS encryption on ${part}" \
             bash -c "echo '[DRY-RUN] Would setup LUKS on ${part}'"
         return 0
     fi
-    local current_type
-    current_type=$(blkid -s TYPE -o value "${part}" 2>/dev/null) || true
-    # A header found on a partition created a moment ago belongs to whatever was
-    # deleted from that space — there is nothing to open.
-    if [[ "${2:-}" == "new" ]]; then current_type=""; fi
-    if [[ "${current_type}" == "crypto_LUKS" ]]; then
-        einfo "Partition ${part} already has LUKS — skipping luksFormat"
-        disk_plan_add "Open existing LUKS partition ${part}" \
-            bash -c "if [ -b /dev/mapper/cryptroot ]; then echo 'LUKS already open'; else cryptsetup open '${part}' cryptroot; fi"
-    else
-        disk_plan_add "Setup LUKS encryption on ${part}" \
-            cryptsetup luksFormat --type luks2 "${part}"
-        disk_plan_add "Open LUKS partition" \
-            cryptsetup open "${part}" cryptroot
+
+    disk_plan_add "Setup LUKS encryption on ${part}" \
+        cryptsetup luksFormat --type luks2 "${part}"
+    # No "already open" shortcut: a mapping of this name that is open now belongs
+    # to another disk, and mkfs comes next (void#46).
+    disk_plan_add "Open LUKS partition" \
+        cryptsetup open "${part}" "${LUKS_NAME}"
+}
+
+# luks_open_for_resume — Open the container of an installation being continued
+luks_open_for_resume() {
+    local part="${LUKS_PARTITION:-}"
+
+    [[ "${ENCRYPTION:-none}" == "luks" ]] || return 0
+    [[ -b "${part}" ]] || return 1
+    if [[ -b "/dev/mapper/${LUKS_NAME}" ]]; then
+        # An open mapping of the same name can belong to another disk (void#46)
+        same_device "$(luks_backing_device "${LUKS_NAME}")" "${part}" && return 0
+        eerror "/dev/mapper/${LUKS_NAME} is open, but not on ${part}. Close it first (cryptsetup close ${LUKS_NAME})"
+        return 1
     fi
+
+    local passphrase="${_LUKS_PASSPHRASE:-}"
+    if [[ -z "${passphrase}" ]]; then
+        passphrase=$(dialog_passwordbox "LUKS Passphrase" \
+            "Enter the passphrase for the encrypted partition\n${part}:") || return 1
+    fi
+    # Through a pipe, never as an argument: those are visible to every user
+    printf '%s' "${passphrase}" | cryptsetup open --type luks --key-file - "${part}" "${LUKS_NAME}" || return 1
+    einfo "Opened LUKS container ${part} as /dev/mapper/${LUKS_NAME}"
+}
+
+# luks_close — Close a container, by default the one this installation uses
+luks_close() {
+    local name="${1:-${LUKS_NAME}}"
+    [[ -b "/dev/mapper/${name}" ]] || return 0
+    cryptsetup close "${name}" 2>/dev/null \
+        || ewarn "Could not close LUKS container ${name}"
+}
+
+# _mapping_is_ours — is the open container of our name one the plan replaces?
+# auto rewrites the whole disk; in dual-boot only one partition of it is ours.
+_mapping_is_ours() {
+    local backing
+    backing=$(luks_backing_device "${LUKS_NAME}")
+    [[ -n "${backing}" ]] || return 1
+    if [[ "${PARTITION_SCHEME:-auto}" == "dual-boot" ]]; then
+        same_device "${backing}" "${LUKS_PARTITION:-}"
+    else
+        same_device "$(whole_disk_of "${backing}")" "${TARGET_DISK}"
+    fi
+}
+
+# _refuse_busy_mapping — Stop when the container name is taken by another disk
+#
+# Called after the cleanup, so a mapping that is still there is not ours. The plan
+# ends with mkfs on /dev/mapper/<name> (void#46).
+_refuse_busy_mapping() {
+    local node="/dev/mapper/${LUKS_NAME}"
+    [[ "${ENCRYPTION:-none}" == "luks" && "${DRY_RUN:-0}" != "1" && -e "${node}" ]] || return 0
+    die "${node} is in use by another disk ($(luks_backing_device "${LUKS_NAME}")). Close it (cryptsetup close ${LUKS_NAME}) and start again. Nothing was changed."
 }
 
 # disk_plan_auto — Generate auto-partitioning plan using sfdisk
@@ -305,13 +359,13 @@ disk_plan_shrink() {
 }
 
 # _disk_plan_dualboot_root — queue LUKS (if enabled) and mkfs for ROOT_PARTITION
-# $1 = "new" when the partition was created a moment ago
 _disk_plan_dualboot_root() {
     # LUKS goes between partitioning and mkfs: the filesystem is created inside
     # the container, not on the bare partition.
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
-        LUKS_PARTITION="${ROOT_PARTITION}"
-        _plan_luks_setup "${LUKS_PARTITION}" "${1:-}"
+        # A config saved by an earlier attempt names the mapping, not the partition
+        if [[ "${ROOT_PARTITION}" != /dev/mapper/* ]]; then LUKS_PARTITION="${ROOT_PARTITION}"; fi
+        _plan_luks_setup "${LUKS_PARTITION}"
         ROOT_PARTITION="/dev/mapper/cryptroot"
         export LUKS_PARTITION
     fi
@@ -363,6 +417,27 @@ disk_plan_dualboot() {
 }
 
 # --- Phase 2: Execution ---
+
+# release_mountpoint — Unmount whatever an earlier attempt left at MOUNTPOINT
+#
+# It can come from another disk than the one chosen now. mount_filesystems takes
+# a mounted root as done, so the new system would be written to the old one
+# (nixos#5).
+release_mountpoint() {
+    if [[ "${DRY_RUN:-0}" == "1" ]] || ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then return 0; fi
+    ewarn "Unmounting $(_mounted_root_device), left at ${MOUNTPOINT} by an earlier attempt"
+    unmount_filesystems
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        die "${MOUNTPOINT} cannot be unmounted — nothing was changed"
+    fi
+}
+
+# _mounted_root_device — what is mounted at MOUNTPOINT (without the [/@] of btrfs)
+_mounted_root_device() {
+    local source
+    source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | tail -1) || source=""
+    printf '%s' "${source%%\[*}"
+}
 
 # wait_for_block_device — wait until a device node actually exists
 #
@@ -478,6 +553,10 @@ _sfdisk_ahead() {
 
 # disk_execute_plan — Execute all planned disk operations
 disk_execute_plan() {
+    # In the manual scheme the user may have mounted the root already; if it is
+    # the wrong one, mount_filesystems says so.
+    if [[ "${PARTITION_SCHEME:-auto}" != "manual" ]]; then release_mountpoint; fi
+
     if [[ ${#DISK_ACTIONS[@]} -eq 0 ]]; then
         # Generate plan based on scheme
         case "${PARTITION_SCHEME:-auto}" in
@@ -492,6 +571,7 @@ disk_execute_plan() {
 
     # Clean up any leftover mounts from previous installation attempts
     cleanup_target_disk
+    _refuse_busy_mapping
 
     disk_plan_show
 
@@ -536,7 +616,7 @@ disk_execute_plan() {
                 if [[ "${_DUALBOOT_RESOLVE_ROOT}" == "1" ]]; then
                     _disk_resolve_appended_root
                     _DUALBOOT_RESOLVE_ROOT=0
-                    _disk_plan_dualboot_root new
+                    _disk_plan_dualboot_root
                 fi
                 _wait_for_planned_partitions
             fi
@@ -554,87 +634,188 @@ disk_execute_plan() {
 
 # --- Mount/unmount ---
 
-# mount_filesystems — Mount root, ESP, and btrfs subvolumes
+# 1 = the target was mounted by this process, so its exit trap may unmount it
+_TARGET_MOUNTED=0
+
 mount_filesystems() {
     einfo "Mounting filesystems..."
-    [[ "${DRY_RUN}" == "1" ]] && { einfo "[DRY-RUN] Would mount"; return 0; }
+
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        einfo "[DRY-RUN] Would mount filesystems"
+        return 0
+    fi
+
+    if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
+        luks_open_for_resume || die "Could not open the encrypted partition ${LUKS_PARTITION:-?}. Nothing was changed."
+        ROOT_PARTITION="/dev/mapper/${LUKS_NAME}"
+        export ROOT_PARTITION
+    fi
 
     mkdir -p "${MOUNTPOINT}"
+
+    # Everything below takes a mounted root as done, so it has to be OUR root
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
+       ! same_device "$(_mounted_root_device)" "${ROOT_PARTITION:-}"; then
+        die "${MOUNTPOINT} holds '$(_mounted_root_device)', not ${ROOT_PARTITION:-the root partition}. Unmount it and start again."
+    fi
+    # From here on the exit trap may unmount it
+    _TARGET_MOUNTED=1
 
     # Never chosen (unset) means the default, the same as in config_load; only
     # an explicitly empty layout means no subvolumes.
     if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then
         BTRFS_SUBVOLUMES="${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}"
+        # Root still mounted from an earlier run: the wizard's config file may
+        # say "no subvolumes" although that run found and mounted @.
+        if [[ -z "${BTRFS_SUBVOLUMES}" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
+           findmnt -no OPTIONS "${MOUNTPOINT}" 2>/dev/null | grep -E 'subvol=/@(,|$)' >/dev/null; then
+            BTRFS_SUBVOLUMES="@:/"
+        fi
         export BTRFS_SUBVOLUMES
     fi
+
     local fs="${FILESYSTEM:-ext4}"
 
+    # Idempotencja. Ta funkcja jest wołana także przy --resume, gdy root bywa
+    # JUŻ zamontowany (wczesny mount w progress.sh albo poprzedni przebieg).
+    # Poprzednia wersja montowała bezwarunkowo, a na btrfs było to wręcz
+    # destrukcyjne: mount top-level na zajętym mountpoincie, a zaraz po nim
+    # `umount "${MOUNTPOINT}"` — czyli odmontowanie tego, co już działało.
+    local root_already_mounted=0
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        root_already_mounted=1
+        einfo "Root już zamontowany w ${MOUNTPOINT} — pomijam montowanie roota"
+    fi
+
     if [[ "${fs}" == "btrfs" ]]; then
-        try "Mounting btrfs root" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
-        local IFS=':'
-        local -a parts
+        # TWORZENIE subwoluminów zostaje wyłącznie w ścieżce świeżej instalacji:
+        # wymaga mounta top-level, a przy resume subwoluminy już istnieją.
+        if [[ ${root_already_mounted} -eq 0 ]]; then
+            try "Mounting btrfs root" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
+
+            if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
+                local IFS=':'
+                local -a parts
+                read -ra parts <<< "${BTRFS_SUBVOLUMES}"
+                local idx
+                for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
+                    local subvol="${parts[$idx]}"
+                    if ! btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep -q " ${subvol}$"; then
+                        try "Creating btrfs subvolume ${subvol}" \
+                            btrfs subvolume create "${MOUNTPOINT}/${subvol}"
+                    fi
+                done
+            fi
+
+            # An explicitly empty layout means "create nothing", not "there is
+            # no @": in manual mode the user may have made one. Record it, so
+            # everything after this describes the same root.
+            if [[ -z "${BTRFS_SUBVOLUMES:-}" ]] && \
+               btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep ' @$' >/dev/null; then
+                BTRFS_SUBVOLUMES="@:/"
+                export BTRFS_SUBVOLUMES
+                einfo "Found an existing @ subvolume — using it as root"
+            fi
+
+            umount "${MOUNTPOINT}"
+
+            # Without subvolumes the root is the top level itself — asking for
+            # subvol=@ there failed right after mkfs.
+            local root_opts="compress=zstd,noatime"
+            if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
+                root_opts="subvol=@,${root_opts}"
+            fi
+            try "Mounting btrfs root (${root_opts})" \
+                mount -o "${root_opts}" "${ROOT_PARTITION}" "${MOUNTPOINT}"
+        fi
+
+        # MONTOWANIE pozostałych subwoluminów leci ZAWSZE, także przy resume —
+        # wcześniej siedziało w tej samej gałęzi co tworzenie, więc wznowiona
+        # instalacja miała zamontowany tylko @, a /home, /var itd. lądowały
+        # jako zwykłe katalogi wewnątrz @. Każdy mount bramkowany osobno.
         if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
+            local IFS=':'
+            local -a parts
             read -ra parts <<< "${BTRFS_SUBVOLUMES}"
             local idx
             for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
                 local subvol="${parts[$idx]}"
-                btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep -q " ${subvol}$" || \
-                    try "Creating subvolume ${subvol}" btrfs subvolume create "${MOUNTPOINT}/${subvol}"
-            done
-        fi
-        # An explicitly empty layout means "create nothing", not "there is
-        # no @": in manual mode the user may have made one. Record it, so
-        # everything after this describes the same root.
-        if [[ -z "${BTRFS_SUBVOLUMES:-}" ]] && \
-           btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep ' @$' >/dev/null; then
-            BTRFS_SUBVOLUMES="@:/"
-            export BTRFS_SUBVOLUMES
-            einfo "Found an existing @ subvolume — using it as root"
-        fi
-
-        umount "${MOUNTPOINT}"
-        # Without subvolumes the root is the top level itself — asking for
-        # subvol=@ there failed right after mkfs.
-        local root_opts="compress=zstd,noatime"
-        if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
-            root_opts="subvol=@,${root_opts}"
-        fi
-        try "Mounting btrfs root (${root_opts})" \
-            mount -o "${root_opts}" "${ROOT_PARTITION}" "${MOUNTPOINT}"
-        if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
-            read -ra parts <<< "${BTRFS_SUBVOLUMES}"
-            local idx
-            for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
-                local subvol="${parts[$idx]}" mpoint="${parts[$((idx + 1))]}"
+                local mpoint="${parts[$((idx + 1))]}"
                 [[ "${subvol}" == "@" ]] && continue
                 mkdir -p "${MOUNTPOINT}${mpoint}"
-                try "Mounting ${subvol}" mount -o "subvol=${subvol},compress=zstd,noatime" "${ROOT_PARTITION}" "${MOUNTPOINT}${mpoint}"
+                if mountpoint -q "${MOUNTPOINT}${mpoint}" 2>/dev/null; then
+                    einfo "Subwolumin ${subvol} już zamontowany w ${mpoint}"
+                    continue
+                fi
+                try "Mounting subvolume ${subvol} at ${mpoint}" \
+                    mount -o "subvol=${subvol},compress=zstd,noatime" \
+                    "${ROOT_PARTITION}" "${MOUNTPOINT}${mpoint}"
             done
         fi
-    else
-        try "Mounting root" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
+    elif [[ ${root_already_mounted} -eq 0 ]]; then
+        try "Mounting root filesystem" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
     fi
 
+    # Mount ESP (gated like the root: with --resume it may be there already)
     mkdir -p "${MOUNTPOINT}/boot"
-    try "Mounting ESP" mount "${ESP_PARTITION}" "${MOUNTPOINT}/boot"
+    if ! mountpoint -q "${MOUNTPOINT}/boot" 2>/dev/null; then
+        try "Mounting ESP" mount "${ESP_PARTITION}" "${MOUNTPOINT}/boot"
+    fi
 
-    [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]] && try "Activating swap" swapon "${SWAP_PARTITION}"
+    # Activate swap if partition
+    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
+        if swapon --show=NAME --noheadings 2>/dev/null | grep -qxF "${SWAP_PARTITION}"; then
+            einfo "Swap ${SWAP_PARTITION} już aktywny"
+        else
+            try "Activating swap" swapon "${SWAP_PARTITION}"
+        fi
+    fi
 
     einfo "Filesystems mounted at ${MOUNTPOINT}"
 }
 
+# unmount_filesystems — Unmount everything in reverse order
 unmount_filesystems() {
     einfo "Unmounting filesystems..."
-    [[ "${DRY_RUN}" == "1" ]] && { einfo "[DRY-RUN] Would unmount"; return 0; }
 
-    [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]] && swapoff "${SWAP_PARTITION}" 2>/dev/null || true
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        einfo "[DRY-RUN] Would unmount filesystems"
+        return 0
+    fi
 
+    # Deactivate swap
+    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
+        swapoff "${SWAP_PARTITION}" 2>/dev/null || true
+    fi
+
+    # The container actually mounted there, whatever the config says now
+    local mapping
+    mapping=$(_mounted_root_device)
+    if [[ "${mapping}" == /dev/mapper/* && -n "$(luks_backing_device "${mapping##*/}")" ]]; then
+        mapping="${mapping##*/}"
+    else
+        mapping=""
+    fi
+
+    # Nested mounts first. Field 2 is the mount point.
     local -a mounts
-    readarray -t mounts < <(mount | grep "${MOUNTPOINT}" | awk '{print $3}' | sort -r)
-    local mnt; for mnt in "${mounts[@]}"; do umount -l "${mnt}" 2>/dev/null || true; done
+    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || $2 ~ "^"mp"/" {print $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
 
-    [[ "${ENCRYPTION:-none}" == "luks" ]] && cryptsetup close cryptroot 2>/dev/null || true
+    local mnt
+    for mnt in "${mounts[@]}"; do
+        umount -l "${mnt}" 2>/dev/null || true
+    done
 
+    # The container goes last, once nothing is mounted on top of it. By name alone
+    # it could be one of another disk.
+    if [[ -n "${mapping}" ]]; then
+        luks_close "${mapping}"
+    elif [[ "${ENCRYPTION:-none}" == "luks" ]] && \
+         same_device "$(luks_backing_device "${LUKS_NAME}")" "${LUKS_PARTITION:-}"; then
+        luks_close
+    fi
+
+    _TARGET_MOUNTED=0
     einfo "Filesystems unmounted"
 }
 

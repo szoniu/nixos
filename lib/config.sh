@@ -8,9 +8,12 @@ config_save() {
     dir="$(dirname "${file}")"
     mkdir -p "${dir}"
 
-    # Restrict permissions — file may contain sensitive data
+    # A new file put in place of the old one: this may be the only copy on the disk
+    # being installed, and a crash in the middle of writing would leave half of it.
+    # mktemp makes it 0600 — it contains password hashes.
+    local new
+    new=$(mktemp "${file}.XXXXXX") || return 1
     (
-        umask 077
         {
             echo "#!/usr/bin/env bash"
             echo "# NixOS TUI Installer configuration"
@@ -24,8 +27,10 @@ config_save() {
                     echo "${var}=${!var@Q}"
                 fi
             done
-        } > "${file}"
+        } > "${new}"
     )
+    sync "${new}" 2>/dev/null || true
+    mv -f "${new}" "${file}"
 
     einfo "Configuration saved to ${file}"
 }
