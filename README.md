@@ -433,6 +433,7 @@ bash tests/test_checkpoint.sh      # Checkpoint set/reached/validate/migrate
 bash tests/test_resume.sh          # Resume from disk scanning + recovery
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
+bash tests/test_dualboot_partition.sh # Dual-boot: formatowana tylko nowa partycja
 bash tests/shellcheck.sh           # Lint
 ```
 
