@@ -16,7 +16,7 @@ screen_user_config() {
     USER_PASSWORD_SET="yes"; export USER_PASSWORD_SET
 
     # Groups
-    USER_GROUPS="wheel,networkmanager,audio,video"
+    USER_GROUPS="${USER_GROUPS:-wheel,networkmanager,audio,video}"
     local groups
     groups=$(dialog_inputbox "User Groups" "Groups for ${USERNAME}:" "${USER_GROUPS}") || return "${TUI_BACK}"
     USER_GROUPS="${groups}"; export USER_GROUPS

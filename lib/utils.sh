@@ -423,7 +423,11 @@ _infer_from_fstab() {
                 case "${fstype}" in
                     ext4|xfs) FILESYSTEM="${fstype}"; export FILESYSTEM ;;
                     btrfs) FILESYSTEM="btrfs"; export FILESYSTEM
-                        [[ "${opts}" =~ subvol= ]] && { BTRFS_SUBVOLUMES="yes"; export BTRFS_SUBVOLUMES; } ;;
+                        # No subvol= means installed without subvolumes; left
+                        # unset, config_load would fill in the default layout.
+                        BTRFS_SUBVOLUMES=""
+                        [[ "${opts}" =~ subvol= ]] && BTRFS_SUBVOLUMES="yes"
+                        export BTRFS_SUBVOLUMES ;;
                 esac ;;
             /boot/efi|/boot|/efi)
                 [[ "${fstype}" == "vfat" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]] && { ESP_PARTITION="${dev}"; export ESP_PARTITION; } ;;

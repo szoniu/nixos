@@ -57,6 +57,15 @@ readonly -a CHECKPOINTS=(
     "finalize"
 )
 
+# Default btrfs layout. Offered by the filesystem screen and filled in by
+# config_load when a btrfs config never set one.
+readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@nix:/nix:@var-log:/var/log:@snapshots:/.snapshots"
+
+# What screen_user_config collects and a preset may lack. The preset skip in
+# run_wizard stops at that screen when any of these is empty: without
+# USER_PASSWORD_SET=yes the installer never asks for the user's password.
+readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_SET USER_PASSWORD_SET)
+
 # Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
     NIXOS_CHANNEL
