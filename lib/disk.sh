@@ -80,6 +80,10 @@ disk_plan_auto() {
 
     disk_plan_reset
 
+    # Leftovers from manual mode or an earlier config are not in this plan
+    SWAP_PARTITION=""
+    LUKS_PARTITION=""
+
     # Build sfdisk script — single atomic operation for all partitions
     local sfdisk_script="label: gpt"$'\n'
     sfdisk_script+="start=1MiB, size=${ESP_SIZE_MIB}MiB, type=${GPT_TYPE_EFI}, name=ESP"$'\n'
