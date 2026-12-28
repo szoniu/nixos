@@ -18,7 +18,7 @@ screen_summary() {
     s+="Target disk:  ${TARGET_DISK:-?}\n"
     s+="Partitioning: ${PARTITION_SCHEME:-auto}\n"
     s+="Filesystem:   ${FILESYSTEM:-ext4}\n"
-    [[ "${FILESYSTEM}" == "btrfs" ]] && s+="Subvolumes:   yes\n"
+    [[ "${FILESYSTEM}" == "btrfs" ]] && s+="Subvolumes:   ${BTRFS_SUBVOLUMES:-none}\n"
     [[ "${ENCRYPTION:-none}" == "luks" ]] && s+="Encryption:   LUKS2\n"
     s+="Swap:         ${SWAP_TYPE:-none}"
     [[ -n "${SWAP_SIZE_MIB:-}" ]] && s+=" (${SWAP_SIZE_MIB} MiB)"
