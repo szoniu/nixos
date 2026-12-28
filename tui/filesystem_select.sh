@@ -17,7 +17,7 @@ screen_filesystem_select() {
     export FILESYSTEM
 
     if [[ "${FILESYSTEM}" == "btrfs" ]]; then
-        BTRFS_SUBVOLUMES="@:/:@home:/home:@nix:/nix:@var-log:/var/log:@snapshots:/.snapshots"
+        BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"
         dialog_yesno "Btrfs Subvolumes" \
             "Default subvolumes:\n\n  @         -> /\n  @home     -> /home\n  @nix      -> /nix\n  @var-log  -> /var/log\n  @snapshots -> /.snapshots\n\nUse defaults?" || {
             local custom
