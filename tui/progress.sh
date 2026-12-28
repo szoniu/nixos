@@ -187,12 +187,6 @@ _execute_phase() {
                 ewarn "Resume: ${ROOT_PARTITION:-${RESUME_FOUND_PARTITION:-?}} already holds an"
                 ewarn "installed NixOS system but the 'disks' checkpoint is missing."
                 ewarn "Refusing to reformat — mounting the existing system instead."
-                # The wizard may have cleared ROOT_PARTITION: mount the partition
-                # the system was just found on.
-                if [[ ! -b "${ROOT_PARTITION:-}" ]]; then
-                    ROOT_PARTITION="${RESUME_FOUND_PARTITION}"
-                    export ROOT_PARTITION
-                fi
             else
                 disk_execute_plan
             fi
