@@ -53,8 +53,7 @@ cleanup() {
     if { true >&4; } 2>/dev/null; then
         exec 2>&4; exec 4>&-
     fi
-    # Restore terminal echo (gum may have disabled it)
-    [[ "${_GUM_ECHO_OFF:-0}" == "1" ]] && stty echo </dev/tty 2>/dev/null || true
+    restore_terminal
     dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
     if [[ ${rc} -ne 0 ]]; then
         eerror "Installer exited with code ${rc}"
