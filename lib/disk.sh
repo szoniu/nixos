@@ -107,7 +107,7 @@ luks_open_for_resume() {
 # luks_close — Close a container, by default the one this installation uses
 luks_close() {
     local name="${1:-${LUKS_NAME}}"
-    [[ -b "/dev/mapper/${name}" ]] || return 0
+    [[ -b "/dev/mapper/${name}" && "${DRY_RUN:-0}" != "1" ]] || return 0
     cryptsetup close "${name}" 2>/dev/null \
         || ewarn "Could not close LUKS container ${name}"
 }
@@ -365,6 +365,8 @@ _disk_plan_dualboot_root() {
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
         # A config saved by an earlier attempt names the mapping, not the partition
         if [[ "${ROOT_PARTITION}" != /dev/mapper/* ]]; then LUKS_PARTITION="${ROOT_PARTITION}"; fi
+        [[ -n "${LUKS_PARTITION:-}" ]] || \
+            die "The configuration does not say which partition ${ROOT_PARTITION} is on — nothing has been changed"
         _plan_luks_setup "${LUKS_PARTITION}"
         ROOT_PARTITION="/dev/mapper/cryptroot"
         export LUKS_PARTITION
@@ -646,6 +648,12 @@ mount_filesystems() {
     fi
 
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
+        # The manual scheme asks only for the root: the open container, or the
+        # partition it is on
+        if [[ -z "${LUKS_PARTITION:-}" ]] && ! luks_from_mapping "${ROOT_PARTITION:-}"; then
+            LUKS_PARTITION="${ROOT_PARTITION:-}"
+            export LUKS_PARTITION
+        fi
         luks_open_for_resume || die "Could not open the encrypted partition ${LUKS_PARTITION:-?}. Nothing was changed."
         ROOT_PARTITION="/dev/mapper/${LUKS_NAME}"
         export ROOT_PARTITION

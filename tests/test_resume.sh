@@ -352,6 +352,7 @@ ln -sf /dev/null "${T}/by-label"
 assert_eq "a link in the config is the device it leads to" "ok" \
     "$(_same_slot "${T}/by-label" /dev/null && echo ok || echo stop)"
 assert_eq "a UUID that is not this one does not excuse a wrong number" "stop" "$(_rebase _moved /dev/sdb1 ROOT_UUID=R1)"
+assert_eq "…and the right number does not excuse a wrong UUID" "stop" "$(_rebase _moved /dev/sdb2 ROOT_UUID=R9)"
 
 echo "=== Dual-boot: the ESP is on another disk ==="
 # Was: ESP on sda, root on sdb. Now a USB stick took sda and both have moved.
@@ -430,6 +431,17 @@ _inferred() {
     )
 }
 assert_eq "still encrypted, and still one disk" "0 luks=luks on /dev/sdc2 disk=/dev/sdc auto" "$(_inferred)"
+
+assert_eq "two paths that lead nowhere are not one device" "no" "$(same_device /no/such/a /no/such/b && echo yes || echo no)"
+
+echo "=== Checkpoints that failed validation do not come back from the disk ==="
+_migrated() {
+    ( MOUNTPOINT="${T}/target"; rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; rm -rf "${CHECKPOINT_DIR}"; mkdir -p "${CHECKPOINT_DIR}"
+      touch "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"/{disks,users,desktop}; for c in "$@"; do touch "${CHECKPOINT_DIR}/${c}"; done
+      checkpoint_migrate_to_target >/dev/null 2>&1; echo "$(command ls "${CHECKPOINT_DIR}" | paste -sd' ' -) in ${CHECKPOINT_DIR#"${T}"}" )
+}
+assert_eq "only what was left after validation" "disks users in /target${CHECKPOINT_DIR_SUFFIX}" "$(_migrated disks users)"
+assert_eq "also when nothing was" " in /target${CHECKPOINT_DIR_SUFFIX}" "$(_migrated)"
 
 echo "=== Partition names ==="
 for p in "/dev/sda2 /dev/sda" "/dev/sdp1 /dev/sdp" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/nvme0n1 /dev/nvme0n1" \

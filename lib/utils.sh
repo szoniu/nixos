@@ -180,16 +180,23 @@ checkpoint_validate() {
 }
 
 # checkpoint_migrate_to_target — Move checkpoints from /tmp to target disk
+# Called after mounting filesystems so checkpoints survive reformat
+#
+# The set in CHECKPOINT_DIR is the one that counts. With --resume it is a copy of
+# what the target has, without those that failed validation: left on the target, they
+# came back here and their phases were skipped after all.
 checkpoint_migrate_to_target() {
-    local target_dir="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
+    local target_dir="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}" f
     [[ "${CHECKPOINT_DIR}" == "${target_dir}" ]] && return 0
-    mkdir -p "${target_dir}"
-    if [[ -d "${CHECKPOINT_DIR}" ]]; then
-        if cp -a "${CHECKPOINT_DIR}/"* "${target_dir}/" 2>/dev/null; then
-            rm -rf "${CHECKPOINT_DIR}"
-        else
-            ewarn "Failed to copy checkpoints to target — keeping originals"
-        fi
+    mkdir -p "${target_dir}" "${CHECKPOINT_DIR}"
+    if cp -a "${CHECKPOINT_DIR}/." "${target_dir}/" 2>/dev/null; then
+        for f in "${target_dir}"/*; do
+            if [[ -f "${f}" && ! -e "${CHECKPOINT_DIR}/${f##*/}" ]]; then rm -f "${f}"; fi
+        done
+        rm -rf "${CHECKPOINT_DIR}"
+    else
+        ewarn "Failed to copy checkpoints to target — keeping originals in ${CHECKPOINT_DIR}"
+        return 0
     fi
     CHECKPOINT_DIR="${target_dir}"
     export CHECKPOINT_DIR
@@ -205,17 +212,20 @@ cleanup_target_disk() {
 
     local swap_dev
     while IFS=' ' read -r swap_dev _; do
-        same_device "$(whole_disk_of "${swap_dev}")" "${disk}" || continue
+        [[ "${swap_dev}" =~ ^"${disk}"p?[0-9]+$ ]] || continue
         ewarn "Deactivating swap on ${swap_dev}"
         swapoff "${swap_dev}" 2>/dev/null || true
-    done < <(awk 'NR>1 {print $1}' /proc/swaps 2>/dev/null || true)
+    done < <(awk 'NR>1 {print $1}' "${PROC_SWAPS:-/proc/swaps}" 2>/dev/null || true)
 
     local mnt_dev mnt_point
     while IFS=' ' read -r mnt_dev mnt_point _; do
-        [[ "${mnt_dev}" == /dev/* ]] && same_device "$(whole_disk_of "${mnt_dev}")" "${disk}" || continue
+        # Partitions by name, and our own container. Whatever else is stacked on this
+        # disk (another system, LVM) can be in use right now and is not ours.
+        [[ "${mnt_dev}" =~ ^"${disk}"p?[0-9]+$ ]] || \
+            { [[ "${mnt_dev}" == "/dev/mapper/${LUKS_NAME}" ]] && _mapping_is_ours; } || continue
         ewarn "Unmounting ${mnt_point} (${mnt_dev})"
         umount -l "${mnt_point}" 2>/dev/null || true
-    done < <(awk '{print $1, $2}' /proc/mounts 2>/dev/null | sort -k2 -r || true)
+    done < <(awk '{print $1, $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -k2 -r || true)
 
     # Only a container the plan is about to replace. One of the same name on another
     # disk, or beside us in dual-boot, belongs to somebody else (void#46).
@@ -281,7 +291,10 @@ is_on_partition() {
 
 # same_device — do two paths name the same device?
 same_device() {
-    [[ -n "$1" && -n "$2" && "$(readlink -f "$1" 2>/dev/null)" == "$(readlink -f "$2" 2>/dev/null)" ]]
+    local first
+    # A path that leads nowhere is not the same device as another such path
+    first=$(readlink -f "$1" 2>/dev/null) || return 1
+    [[ -n "${first}" && "${first}" == "$(readlink -f "$2" 2>/dev/null)" ]]
 }
 
 # luks_backing_device — The partition under an open mapping (empty if not open)

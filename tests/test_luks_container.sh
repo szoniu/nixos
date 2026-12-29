@@ -43,6 +43,9 @@ assert_eq "whole disk: a new container" "luksFormat|open|mkfs.ext4 /dev/mapper/c
 assert_eq "dual-boot on an existing partition: a new container too" "luksFormat|open|mkfs.ext4 /dev/mapper/cryptroot on /dev/dysk5" "$(_plan dual-boot /dev/dysk5)"
 assert_eq "…also when the config names the mapping from an earlier attempt" "luksFormat|open|mkfs.ext4 /dev/mapper/cryptroot on /dev/dysk5" \
     "$(_plan dual-boot /dev/mapper/cryptroot /dev/dysk5)"
+assert_eq "…but without the partition it stops while nothing is planned" "stopped" \
+    "$( ( TARGET_DISK=/dev/dysk PARTITION_SCHEME=dual-boot ROOT_PARTITION=/dev/mapper/cryptroot ESP_PARTITION=/dev/dysk1 FILESYSTEM=ext4 ENCRYPTION=luks
+          unset LUKS_PARTITION SHRINK_PARTITION; disk_plan_dualboot ) >/dev/null 2>&1 && echo planned || echo stopped )"
 # It used to be opened, so a wrong passphrase saved it by luck. Now it is formatted
 # like anything else — after typing ERASE.
 _dangerous() {
@@ -84,6 +87,23 @@ if [[ -b "${NODE:-}" ]]; then
 else
     echo "  SKIP: no block device under /dev/mapper on this machine"
 fi
+
+echo "=== The cleanup leaves other systems of the disk alone ==="
+# _cleaned <scheme> <partition being replaced> <where cryptroot is> — what is unmounted
+_cleaned() {
+    ( TARGET_DISK=/dev/dysk PARTITION_SCHEME="$1" LUKS_PARTITION="$2" ON="$3"; export PROC_MOUNTS="${T}/mounts" PROC_SWAPS="${T}/swaps"
+      printf '%s\n' "/dev/dysk2 /mnt/x ext4 rw 0 0" "/dev/mapper/cryptroot /theirs ext4 rw 0 0" "/dev/mapper/vg-home /home ext4 rw 0 0" "/dev/dyskb1 /b ext4 rw 0 0" > "${PROC_MOUNTS}"
+      printf '%s\n' "Filename Type" "/dev/dysk4 partition" "/dev/dyskb2 partition" > "${PROC_SWAPS}"
+      umount() { echo "${*: -1}"; }; swapoff() { echo "swap ${*: -1}"; }; cleanup_target_disk 2>/dev/null | grep -v INFO ) | LC_ALL=C sort | paste -sd' '
+}
+assert_eq "a foreign container that is in use stays mounted" "/mnt/x swap /dev/dysk4" "$(_cleaned dual-boot /dev/dysk5 /dev/dysk3)"
+assert_eq "our own is unmounted" "/mnt/x /theirs swap /dev/dysk4" "$(_cleaned auto "" /dev/dysk2)"
+
+echo "=== Manual scheme: the container behind the root that was typed in ==="
+_manual() { ( DRY_RUN=0 ENCRYPTION=luks ROOT_PARTITION="$1" ON=/dev/dysk7 ESP_PARTITION=/dev/dysk1 FILESYSTEM=ext4 SWAP_TYPE=none; unset LUKS_PARTITION
+              luks_open_for_resume() { echo "opens ${LUKS_PARTITION}" >&3; return 1; }; mount_filesystems >/dev/null 2>&1 ) 3>&1 || true; }
+assert_eq "an open container" "opens /dev/dysk7" "$(_manual /dev/mapper/cryptroot)"
+assert_eq "the partition it is on" "opens /dev/dysk7" "$(_manual /dev/dysk7)"
 
 echo "=== Only our container is closed ==="
 _closes() {
