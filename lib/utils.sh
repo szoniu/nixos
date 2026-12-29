@@ -229,7 +229,7 @@ cleanup_target_disk() {
 
     # Only a container the plan is about to replace. One of the same name on another
     # disk, or beside us in dual-boot, belongs to somebody else (void#46).
-    if [[ -b /dev/mapper/cryptroot ]]; then
+    if [[ -b "${MAPPER_DIR}/cryptroot" ]]; then
         if _mapping_is_ours; then
             ewarn "Closing LUKS on cryptroot"
             # First unmount anything under MOUNTPOINT that may hold the device open

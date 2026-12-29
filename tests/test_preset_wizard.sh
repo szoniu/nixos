@@ -34,6 +34,9 @@ source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/user_config.sh"
 source "${TUI_DIR}/summary.sh"
 
+# Not /dev/mapper: this machine may have a cryptroot of its own
+MAPPER_DIR="${TEST_TMPDIR}/mapper"; mkdir -p "${MAPPER_DIR}"
+
 PASS=0
 FAIL=0
 

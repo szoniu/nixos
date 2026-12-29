@@ -220,6 +220,7 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **Pliki w `/etc` zainstalowanego NixOS to dowiązania bezwzględne do `/etc/static`:** czytane z zewnątrz pokazują live ISO. Punkty montowania bierz z `hardware-configuration.nix` (`_installed_fstab`), a zwykłe pliki przez `_installed_file`.
 - **`[[ warunek ]] && polecenie` nigdy jako ostatnia linia funkcji:** jej wynikiem staje się 1 i `set -e` kończy instalator bez komunikatu. Tak padał `configuration.nix` na komputerze bez Bluetooth i podobnych urządzeń. Pisz pełne `if`.
 - **Polecenie z planu dysku nie może o nic pytać na wyjściu:** idzie ono do logu, więc pytania nikt nie zobaczy (`luksFormat` bez `--batch-mode`).
+- **O zajętą nazwę kontenera pytaj przez `MAPPER_DIR`**, a test, który ładuje `lib/disk.sh`, ustawia własny katalog: komputer, na którym biegną testy, może mieć prawdziwy `/dev/mapper/cryptroot`.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
 - **O wszystko pyta `_gum_ask`** (`lib/dialog.sh`): na czas okna wyłącza zamianę Entera na znak nowej linii (`stty -icrnl`), bo Enter wciśnięty przed narysowaniem okna przesuwał wybór w dół (void#54). Stan terminala wraca po każdym wyjściu, przy Ctrl-C przez `restore_terminal` w pułapce wyjścia.
