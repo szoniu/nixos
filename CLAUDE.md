@@ -216,6 +216,8 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **Kopia danych z dysku leży we własnym katalogu** (`_RESUME_DIR`), nie w `CHECKPOINT_DIR` z `/tmp`; zwykłe uruchomienie punkty z `/tmp` kasuje, bo nie mówią nic o wybranym dysku.
 - `mount_filesystems` przerywa, gdy w `MOUNTPOINT` jest root innego dysku. `checkpoint_set` najpierw zrzuca dane na dysk (`sync -f`).
 - **LUKS:** plan zawsze zakłada nowy kontener, a partycja LUKS albo LVM w dual-boocie wymaga `ERASE`. Otwarte `/dev/mapper/cryptroot` jest nasze tylko wtedy, gdy leży na zastępowanej partycji (`_mapping_is_ours`); zajęta nazwa zatrzymuje instalację przed pierwszym zapisem. Zamknięte kontenery `--resume` przeszukuje po podaniu hasła.
+- **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
+- **Pliki w `/etc` zainstalowanego NixOS to dowiązania bezwzględne do `/etc/static`:** czytane z zewnątrz pokazują live ISO. Punkty montowania bierz z `hardware-configuration.nix` (`_installed_fstab`), a zwykłe pliki przez `_installed_file`.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
 - **O wszystko pyta `_gum_ask`** (`lib/dialog.sh`): na czas okna wyłącza zamianę Entera na znak nowej linii (`stty -icrnl`), bo Enter wciśnięty przed narysowaniem okna przesuwał wybór w dół (void#54). Stan terminala wraca po każdym wyjściu, przy Ctrl-C przez `restore_terminal` w pułapce wyjścia.
