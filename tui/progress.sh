@@ -173,6 +173,7 @@ screen_progress() {
             if [[ "${phase_name}" == "disks" ]]; then
                 exec 2>&4
                 mount_filesystems
+                log_relocate_to_target
                 checkpoint_migrate_to_target
                 _save_config_to_target
                 exec 2>>"${LOG_FILE}"
