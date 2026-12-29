@@ -65,6 +65,8 @@ cleanup() {
     # from an installation running next to it, or whatever else was at /mnt.
     if [[ "${_TARGET_MOUNTED:-0}" == "1" ]] && mountpoint -q "${MOUNTPOINT:-/mnt}" 2>/dev/null; then
         unmount_filesystems 2>/dev/null || true
+    elif [[ "${_LUKS_OPENED:-0}" == "1" ]]; then
+        luks_close    # opened, but never mounted
     fi
     if [[ -n "${_DRY_DIR:-}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_RESUME_DIR:-}" ]]; then rm -rf "${_RESUME_DIR}"; fi

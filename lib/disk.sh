@@ -101,8 +101,13 @@ luks_open_for_resume() {
     fi
     # Through a pipe, never as an argument: those are visible to every user
     printf '%s' "${passphrase}" | cryptsetup open --type luks --key-file - "${part}" "${LUKS_NAME}" || return 1
+    _LUKS_OPENED=1
     einfo "Opened LUKS container ${part} as /dev/mapper/${LUKS_NAME}"
 }
+
+# 1 = the container of our name was opened by this process, so its exit trap may
+# close it when nothing has been mounted yet
+_LUKS_OPENED=0
 
 # luks_close — Close a container, by default the one this installation uses
 luks_close() {
@@ -110,6 +115,7 @@ luks_close() {
     [[ -b "/dev/mapper/${name}" && "${DRY_RUN:-0}" != "1" ]] || return 0
     cryptsetup close "${name}" 2>/dev/null \
         || ewarn "Could not close LUKS container ${name}"
+    _LUKS_OPENED=0
 }
 
 # _mapping_is_ours — is the open container of our name one the plan replaces?
@@ -119,7 +125,8 @@ _mapping_is_ours() {
     backing=$(luks_backing_device "${LUKS_NAME}")
     [[ -n "${backing}" ]] || return 1
     if [[ "${PARTITION_SCHEME:-auto}" == "dual-boot" ]]; then
-        same_device "${backing}" "${LUKS_PARTITION:-}"
+        # Without encryption this time, the plan names only the root
+        same_device "${backing}" "${LUKS_PARTITION:-}" || same_device "${backing}" "${ROOT_PARTITION:-}"
     else
         same_device "$(whole_disk_of "${backing}")" "${TARGET_DISK}"
     fi
@@ -437,7 +444,12 @@ release_mountpoint() {
 # _mounted_root_device — what is mounted at MOUNTPOINT (without the [/@] of btrfs)
 _mounted_root_device() {
     local source
-    source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | tail -1) || source=""
+    if command -v findmnt &>/dev/null; then
+        source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | tail -1) || source=""
+    else
+        # A small live system may not have it, and "" would mean "not our root"
+        source=$(awk -v mp="${MOUNTPOINT}" '$2 == mp { d = $1 } END { print d }' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null) || source=""
+    fi
     printf '%s' "${source%%\[*}"
 }
 
@@ -574,6 +586,8 @@ disk_execute_plan() {
     # Clean up any leftover mounts from previous installation attempts
     cleanup_target_disk
     _refuse_busy_mapping
+    # The name is free now, so what appears under it later is ours
+    if [[ "${ENCRYPTION:-none}" == "luks" ]]; then _LUKS_OPENED=1; fi
 
     disk_plan_show
 

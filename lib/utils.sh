@@ -309,14 +309,37 @@ _resolve_uuid() {
     blkid -U "$1" 2>/dev/null || true
 }
 
+# _installed_file — A file of the installed system, or nothing
+#
+# On NixOS most of /etc are absolute links to /etc/static. Followed from outside, they
+# lead to the files of the LIVE system, with its hostname and its disks.
+_installed_file() {
+    if [[ -f "$1" && ! -L "$1" ]]; then cat "$1"; fi
+}
+
+# _installed_fstab — Mounts of the installed system, in the form of an fstab
+# hardware-configuration.nix is a plain file, there from the first phase after the
+# disks; /etc/fstab comes much later and is a link.
+_installed_fstab() {
+    local nix="$1/etc/nixos/hardware-configuration.nix"
+    if [[ ! -f "${nix}" ]] || ! grep 'fileSystems\."' "${nix}" >/dev/null 2>&1; then
+        _installed_file "$1/etc/fstab"
+        return 0
+    fi
+    awk '
+        function dev(s) { sub(/^[^"]*"/, "", s); sub(/".*/, "", s); sub(/^\/dev\/disk\/by-uuid\//, "UUID=", s); return s }
+        /fileSystems\."/ { mp = $0; sub(/^[^"]*"/, "", mp); sub(/".*/, "", mp); d = fs = o = "" }
+        /swapDevices/    { swap = 1 }
+        /device = "/     { if (swap) print dev($0), "none", "swap", "sw", "0 0"; else d = dev(substr($0, index($0, "device = "))) }
+        /fsType = "/     { fs = dev(substr($0, index($0, "fsType = "))) }
+        /options = \[/   { o = substr($0, index($0, "[") + 1); sub(/\].*/, "", o); gsub(/"/, "", o); gsub(/^ +| +$/, "", o); gsub(/ +/, ",", o) }
+        /};/ && mp != "" { print d, mp, fs, (o == "" ? "defaults" : o), "0 0"; mp = "" }
+        swap && /\]/     { swap = 0 }
+    ' "${nix}"
+}
+
 _infer_from_fstab() {
-    # Dwa osobne `local`: rozwijanie ${mp} w TYM SAMYM `local`, w którym jest
-    # przypisywane, nie ma gwarancji kolejności (SC2318). Bash akurat robi to
-    # od lewej, ale to nie jest własność, na której warto opierać ścieżkę
-    # odczytu fstab przy resume.
     local mp="$1"
-    local fstab="${mp}/etc/fstab"
-    [[ -f "${fstab}" ]] || return 0
     local line dev mpoint fstype opts rest
     while IFS= read -r line; do
         [[ "${line}" =~ ^[[:space:]]*# ]] && continue
@@ -353,12 +376,16 @@ _infer_from_fstab() {
         if [[ "${fstype}" == "swap" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]]; then
             SWAP_PARTITION="${dev}"; SWAP_TYPE="partition"; export SWAP_PARTITION SWAP_TYPE
         fi
-    done < "${fstab}"
+    done < <(_installed_fstab "${mp}")
 }
 
 _infer_from_hostname() {
     local mp="$1"
-    if [[ -f "${mp}/etc/hostname" ]]; then
+    local conf="${mp}/etc/nixos/configuration.nix" name=""
+    if [[ -f "${conf}" ]]; then name=$(sed -n 's/^[[:space:]]*networking\.hostName = "\([^"]*\)";.*/\1/p' "${conf}" | head -1) || name=""; fi
+    if [[ -n "${name}" ]]; then
+        HOSTNAME="${name}"; export HOSTNAME
+    elif [[ -f "${mp}/etc/hostname" && ! -L "${mp}/etc/hostname" ]]; then
         local h; h=$(sed -n '/^[[:space:]]*$/d; /^[[:space:]]*#/d; p; q' "${mp}/etc/hostname") || true
         h="${h%%[[:space:]]*}"
         [[ -n "${h}" ]] && { HOSTNAME="${h}"; export HOSTNAME; }
@@ -375,7 +402,7 @@ _infer_from_timezone() {
 
 _infer_from_keymap() {
     local mp="$1"
-    if [[ -f "${mp}/etc/vconsole.conf" ]]; then
+    if [[ -f "${mp}/etc/vconsole.conf" && ! -L "${mp}/etc/vconsole.conf" ]]; then
         local km; km=$(sed -n "s/^KEYMAP=[\"']*\([^\"']*\).*/\1/p; T; q" "${mp}/etc/vconsole.conf") || true
         [[ -n "${km}" ]] && { KEYMAP="${km}"; export KEYMAP; }
     fi
@@ -383,7 +410,7 @@ _infer_from_keymap() {
 
 _infer_encryption() {
     local mp="$1"
-    if [[ -f "${mp}/etc/crypttab" ]]; then
+    if [[ -f "${mp}/etc/crypttab" && ! -L "${mp}/etc/crypttab" ]]; then
         local line
         while IFS= read -r line; do
             [[ "${line}" =~ ^[[:space:]]*# ]] && continue

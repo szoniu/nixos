@@ -310,6 +310,53 @@ assert_eq "nvme0n1p3 -> nvme0n1" "/dev/nvme0n1" "$(_partition_to_disk /dev/nvme0
 assert_eq "mmcblk0p1 -> mmcblk0" "/dev/mmcblk0" "$(_partition_to_disk /dev/mmcblk0p1)"
 assert_eq "vda1 -> vda" "/dev/vda" "$(_partition_to_disk /dev/vda1)"
 
+echo "=== What NixOS itself writes ==="
+ROOTS="$(mktemp -d)"; UUID_MAP="${ROOTS}/uuid_map"; local_root="${ROOTS}/mnt/sda3"
+printf '%s\n' "E1 /dev/sda1" "S1 /dev/sda2" "R1 /dev/sda3" > "${UUID_MAP}"
+mkdir -p "${local_root}/etc/nixos" "${ROOTS}/live"
+# The links as they are on an installed system; here they lead to files of the "live" one
+printf 'UUID=LIVE / ext4 defaults 0 1\n' > "${ROOTS}/live/fstab"; echo livehost > "${ROOTS}/live/hostname"
+ln -s "${ROOTS}/live/fstab" "${local_root}/etc/fstab"; ln -s "${ROOTS}/live/hostname" "${local_root}/etc/hostname"
+clear_config_vars
+assert_eq "links into the live system are not followed" "" "$(_installed_fstab "${local_root}")"
+cat > "${local_root}/etc/nixos/hardware-configuration.nix" <<'NIX'
+{ config, lib, pkgs, modulesPath, ... }:
+{
+  boot.initrd.availableKernelModules = [ "nvme" "xhci_pci" ];
+  fileSystems."/" =
+    { device = "/dev/disk/by-uuid/R1";
+      fsType = "btrfs";
+      options = [ "subvol=@" "compress=zstd" ];
+    };
+
+  fileSystems."/home" =
+    { device = "/dev/disk/by-uuid/R1";
+      fsType = "btrfs";
+      options = [ "subvol=@home" ];
+    };
+
+  fileSystems."/boot" =
+    { device = "/dev/disk/by-uuid/E1";
+      fsType = "vfat";
+      options = [ "fmask=0022" "dmask=0022" ];
+    };
+
+  swapDevices =
+    [ { device = "/dev/disk/by-uuid/S1"; }
+    ];
+
+  nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+}
+NIX
+echo '  networking.hostName = "from-nix";' > "${local_root}/etc/nixos/configuration.nix"
+assert_eq "hardware-configuration.nix read as an fstab" \
+    "UUID=R1 / btrfs subvol=@,compress=zstd 0 0|UUID=R1 /home btrfs subvol=@home 0 0|UUID=E1 /boot vfat fmask=0022,dmask=0022 0 0|UUID=S1 none swap sw 0 0" \
+    "$(_installed_fstab "${local_root}" | paste -sd'|' -)"
+rc=0; infer_config_from_partition /dev/sda3 btrfs >/dev/null 2>&1 || rc=$?
+assert_eq "enough to go on without the saved config" "0 /dev/sda1 /dev/sda2 @:/:@home:/home from-nix" \
+    "${rc} ${ESP_PARTITION:-} ${SWAP_PARTITION:-} ${BTRFS_SUBVOLUMES:-} ${HOSTNAME:-}"
+rm -rf "${ROOTS}"
+
 unset ROOTS UUID_MAP
 
 # Cleanup

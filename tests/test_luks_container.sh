@@ -62,6 +62,7 @@ assert_eq "whole disk, container on it" "ours" "$(_ours /dev/dysk2 auto)"
 assert_eq "whole disk, container on another one" "theirs" "$(_ours /dev/inny2 auto)"
 assert_eq "…whose name begins like ours" "theirs" "$(_ours /dev/dyskb2 auto)"
 assert_eq "dual-boot, the partition being replaced" "ours" "$(_ours /dev/dysk5 dual-boot /dev/dysk5)"
+assert_eq "dual-boot without encryption, over a container left open by an earlier attempt" "ours" "$(ROOT_PARTITION=/dev/dysk5 _ours /dev/dysk5 dual-boot)"
 assert_eq "dual-boot, another system on the same disk" "theirs" "$(_ours /dev/dysk3 dual-boot /dev/dysk5)"
 assert_eq "nothing is open" "theirs" "$(_ours "" auto)"
 
@@ -104,6 +105,14 @@ _manual() { ( DRY_RUN=0 ENCRYPTION=luks ROOT_PARTITION="$1" ON=/dev/dysk7 ESP_PA
               luks_open_for_resume() { echo "opens ${LUKS_PARTITION}" >&3; return 1; }; mount_filesystems >/dev/null 2>&1 ) 3>&1 || true; }
 assert_eq "an open container" "opens /dev/dysk7" "$(_manual /dev/mapper/cryptroot)"
 assert_eq "the partition it is on" "opens /dev/dysk7" "$(_manual /dev/dysk7)"
+
+echo "=== The exit trap ==="
+_trap() {
+    { sed '$d' "${SCRIPT_DIR}/install.sh" | sed "s|^SCRIPT_DIR=.*|SCRIPT_DIR='${SCRIPT_DIR}'|"; echo 'mountpoint() { return 1; }; luks_close() { echo CLOSED; }; RESUME_FOUND_PARTITION=/dev/mapper/cryptroot'; echo "$1; exit 1"; } > "${T}/trap.sh"
+    bash "${T}/trap.sh" 2>/dev/null </dev/null | grep -c CLOSED || true
+}
+assert_eq "a container this run has opened is closed" "1" "$(_trap '_LUKS_OPENED=1')"
+assert_eq "one that was open before is not" "0" "$(_trap ':')"
 
 echo "=== Only our container is closed ==="
 _closes() {

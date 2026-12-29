@@ -123,7 +123,7 @@ _copy_resume_data() {
     mkdir -p "${CHECKPOINT_DIR}"
     cp -a "${root}${CHECKPOINT_DIR_SUFFIX}/." "${CHECKPOINT_DIR}/" || return 1
 
-    RESUME_FSTAB=$(cat "${root}/etc/fstab" 2>/dev/null) || RESUME_FSTAB=""
+    RESUME_FSTAB=$(_installed_fstab "${root}") || RESUME_FSTAB=""
     RESUME_HAS_CONFIG=0
     # Half a file (a crash while it was written) is no config
     if grep '^TARGET_DISK=' "${root}${CONFIG_ON_TARGET}" >/dev/null 2>&1; then
@@ -175,7 +175,13 @@ _describe_installation() {
 # first one in place on purpose.
 _take_candidate() {
     local entry="${_RESUME_CANDIDATES[0]}" part
-    if [[ ${#_RESUME_CANDIDATES[@]} -gt 1 ]]; then
+    # Closed containers can hold another one. Taking the only visible installation
+    # without a word could continue the wrong one, with no way to get to the other.
+    local -a closed=()
+    if [[ ${_SCAN_OPENED:-0} -eq 0 && "${NON_INTERACTIVE:-0}" != "1" && "${DRY_RUN:-0}" != "1" ]]; then
+        readarray -t closed < <(_closed_luks_partitions)
+    fi
+    if [[ ${#_RESUME_CANDIDATES[@]} -gt 1 || -n "${closed[*]:-}" ]]; then
         if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
             RESUME_PROBLEM="Several interrupted installations were found: ${_RESUME_CANDIDATES[*]%% *}. Run --resume without --non-interactive to choose one."
             return 1
@@ -185,9 +191,20 @@ _take_candidate() {
             part="${entry%% *}"
             items+=("${part}" "$(whole_disk_of "${part}"): $(with_installed_root "${part}" "${entry##* }" _describe_installation || true)")
         done
-        if ! part=$(dialog_menu "Several Interrupted Installations" "${items[@]}"); then
+        if [[ -n "${closed[*]:-}" ]]; then
+            items+=("encrypted" "None of these: look into the encrypted ${closed[*]}")
+        fi
+        if ! part=$(dialog_menu "Which Installation Should Be Resumed?" "${items[@]}"); then
             RESUME_PROBLEM="No installation was chosen."
             return 1
+        fi
+        if [[ "${part}" == "encrypted" ]]; then
+            if ! _scan_encrypted; then
+                RESUME_PROBLEM="${RESUME_PROBLEM:-No interrupted installation inside ${closed[*]}.}"
+                return 1
+            fi
+            _take_candidate
+            return
         fi
         for entry in "${_RESUME_CANDIDATES[@]}"; do
             if [[ "${entry%% *}" == "${part}" ]]; then break; fi
@@ -275,6 +292,15 @@ try_resume_from_disk() {
     RESUME_HAS_CONFIG=0
     RESUME_FSTAB=""
     RESUME_PROBLEM=""
+
+    # Without them the scan sees no disks at all, and "nothing found" would be a lie
+    local tool
+    for tool in lsblk blkid; do
+        if ! command -v "${tool}" &>/dev/null; then
+            RESUME_PROBLEM="${tool} is not installed on this live system, so the disks cannot be examined. Install it and run --resume again."
+            return 3
+        fi
+    done
 
     einfo "Scanning partitions for previous installation data..."
 
@@ -414,6 +440,10 @@ rebase_on_found_partition() {
         return 1
     fi
 
+    if [[ -z "${ESP_PARTITION:-}" ]]; then
+        eerror "The config does not say which EFI System Partition the installation uses"
+        return 1
+    fi
     _rebase_partition ESP_PARTITION "${old_disk}" "${new_disk}" "${esp_uuid:-${ESP_UUID:-}}" || return 1
     if [[ "${SWAP_TYPE:-}" == "partition" ]]; then
         _rebase_partition SWAP_PARTITION "${old_disk}" "${new_disk}" "${swap_uuid:-${SWAP_UUID:-}}" || return 1
@@ -459,7 +489,8 @@ resume_disk() {
 
 # resuming_in_wizard — is the installation being continued, not replaced?
 resuming_in_wizard() {
-    [[ -n "${RESUME_FOUND_PARTITION:-}" && "${ROOT_PARTITION:-}" == "${RESUME_FOUND_PARTITION}" ]]
+    [[ -n "${RESUME_FOUND_PARTITION:-}" && "${ROOT_PARTITION:-}" == "${RESUME_FOUND_PARTITION}" ]] && \
+        same_device "$(resume_disk)" "${TARGET_DISK:-}"
 }
 
 # luks_from_mapping — Set LUKS_* when device $1 is an open container
@@ -523,6 +554,18 @@ _btrfs_layout_on_disk() {
 # The filesystem screens know nothing about an existing installation.
 resume_keep_layout() {
     FILESYSTEM="${RESUME_FOUND_FSTYPE}"
+    # The same driver mounts both, and the installer knows only this name
+    if [[ "${FILESYSTEM}" == "ext3" ]]; then FILESYSTEM="ext4"; fi
+    # "Swap partition" chosen again in the wizard means the one that is there
+    if [[ "${SWAP_TYPE:-}" == "partition" && -z "${SWAP_PARTITION:-}" ]]; then
+        SWAP_PARTITION=$(lsblk -lnpo PATH,FSTYPE "$(resume_disk)" 2>/dev/null | awk '$2 == "swap" { print $1 }') || SWAP_PARTITION=""
+        if [[ -z "${SWAP_PARTITION}" || "${SWAP_PARTITION}" == *$'\n'* ]]; then
+            ewarn "No single swap partition on $(resume_disk) — going on without swap"
+            SWAP_PARTITION=""
+            SWAP_TYPE="none"
+        fi
+        export SWAP_PARTITION SWAP_TYPE
+    fi
     ENCRYPTION="none"
     LUKS_PARTITION=""
     luks_from_mapping "${RESUME_FOUND_PARTITION}" || true
