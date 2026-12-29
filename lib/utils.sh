@@ -112,7 +112,7 @@ countdown() {
 
 check_dependencies() {
     local -a missing=()
-    local -a required_deps=(bash sfdisk mount umount blkid lsblk nixos-install nixos-generate-config bc)
+    local -a required_deps=(bash sfdisk mount umount blkid lsblk nixos-install nixos-generate-config)
 
     local dep
     for dep in "${required_deps[@]}"; do
@@ -136,7 +136,12 @@ check_dependencies() {
 
 is_efi()      { [[ -d /sys/firmware/efi ]]; }
 is_root()     { [[ "$(id -u)" -eq 0 ]]; }
-has_network() { ping -c 1 -W 3 nixos.org &>/dev/null || ping -c 1 -W 3 cache.nixos.org &>/dev/null; }
+# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+has_network() {
+    ping -c 1 -W 3 nixos.org &>/dev/null && return 0
+    ping -c 1 -W 3 cache.nixos.org &>/dev/null && return 0
+    curl -fsSL --max-time 5 -o /dev/null https://cache.nixos.org/nix-cache-info &>/dev/null
+}
 # is_supported_arch — hardwired for x86_64. The nixos-install path, x86_64 channel
 # and bundled x86_64 gum binary are x86_64-only. On aarch64/ARM (Surface Laptop 7 /
 # Snapdragon X, ARM laptops/SBCs) it would WIPE THE DISK then fail. NOT bypassable.
@@ -159,6 +164,19 @@ checkpoint_set() {
 }
 checkpoint_reached() { [[ -f "${CHECKPOINT_DIR}/$1" ]]; }
 checkpoint_clear()   { rm -rf "${CHECKPOINT_DIR}"; einfo "All checkpoints cleared"; }
+
+# remove_config_copies — Delete the configs with password hashes from the system in root $1
+#
+# The one for --resume, what an interrupted config_save has left next to it, and those
+# copied along with the installer, whatever their names.
+remove_config_copies() {
+    local file
+    rm -f "$1${CONFIG_ON_TARGET}" "$1${CONFIG_ON_TARGET}".??????
+    [[ -n "${CHROOT_INSTALLER_DIR:-}" && -d "$1${CHROOT_INSTALLER_DIR:-}" ]] || return 0
+    while IFS= read -r file; do
+        rm -f "${file}"
+    done < <(grep -rlE '^(ROOT|USER)_PASSWORD_HASH=' "$1${CHROOT_INSTALLER_DIR}" 2>/dev/null || true)
+}
 
 # checkpoint_validate — Check if a checkpoint's artifact actually exists
 checkpoint_validate() {

@@ -364,7 +364,24 @@ _nix_locale() {
   console.keyMap = "${km}";
 NIX
 
+    # The desktop and its login screen do not read the console keymap
+    local xkb
+    xkb=$(_xkb_layout "${km}")
+    if [[ -n "${xkb}" ]]; then echo "  services.xserver.xkb.layout = \"${xkb}\";"; fi
+
     echo ""
+}
+
+# _xkb_layout — Layout of the desktop for console keymap $1, nothing when not known
+#
+# The names differ (uk is gb), so only the ones the wizard offers. ru is left out:
+# a password in Latin letters could not be typed on the login screen.
+_xkb_layout() {
+    case "$1" in
+        us|de|fr|es|pl|br) echo "$1" ;;
+        uk) echo "gb" ;;
+        jp106) echo "jp" ;;
+    esac
 }
 
 _nix_users() {
