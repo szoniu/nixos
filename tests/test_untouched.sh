@@ -138,9 +138,11 @@ for _sub in @ root @rootfs "my system" systems/arch .hidden; do
 done
 _fresh; _system @rootfs Somebody
 assert_eq "mounted by default is another subvolume, without a system" "[Somebody]" "$(mkdir -p "${T}/empty-dir"; ONLY_TOP="${T}/empty-dir" _scan)"
-_fresh; mkdir -p "${T}/plain/@/etc" "${T}/plain/@nix/store/abc-etc/etc" "${T}/plain/store/def-etc/etc"; : > "${T}/plain/@/etc/NIXOS"
+_fresh; mkdir -p "${T}/plain/@/etc" "${T}/plain/@nix/store/abc-etc/etc" "${T}/plain/store/def-etc/etc" "${T}/plain/store/.links"; : > "${T}/plain/@/etc/NIXOS"
 ln -s /etc/static/os-release "${T}/plain/@/etc/os-release"; echo 'PRETTY_NAME="Not a system"' | tee "${T}/plain/@nix/store/abc-etc/etc/os-release" > "${T}/plain/store/def-etc/etc/os-release"
 assert_eq "NixOS by its name, and nothing out of its store" "[NixOS]" "$(_scan)"
+_fresh; _system store "Somebody"; _system systems/store "Another"
+assert_eq "a system in a subvolume that is only called store" "[Somebody (also Another)]" "$(_scan)"
 _fresh; _system @ "Debian GNU/Linux 12"; _system old "Debian"
 assert_eq "a name that is the beginning of another is a name" "[Debian GNU/Linux 12 (also Debian)]" "$(_scan)"
 _fresh; _system a-backup "Debian of 2019"; _system root "Fedora"; _system zz "Fedora"
@@ -247,6 +249,7 @@ assert_eq "what was not frozen is not thawed" "sync|-f TARGET" "$(_settle xfs NO
 # fsfreeze takes any directory: it would stop the disk of the running system
 assert_eq "a dry run freezes nothing" "" "$(_settle xfs DRY_RUN=1)"
 assert_eq "nor does a target that is not mounted" "sync" "$(_settle xfs NOT_MOUNTED=1)"
+assert_eq "a live system without findmnt: what the config says" "sync|-f TARGET|-u TARGET" "$(_settle "" 'FILESYSTEM=xfs; findmnt() { return 127; }')"
 unset -f fsfreeze sync mountpoint
 assert_eq "…right after the disks phase" "1" "$(grep -A1 '^    checkpoint_set "${phase_name}"$' "${SCRIPT_DIR}/tui/progress.sh" | grep -c 'if \[\[ "${phase_name}" == "disks" \]\]; then checkpoint_settle; fi')"
 
