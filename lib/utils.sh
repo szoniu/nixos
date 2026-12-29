@@ -112,7 +112,7 @@ countdown() {
 
 check_dependencies() {
     local -a missing=()
-    local -a required_deps=(bash sfdisk mount umount blkid lsblk nixos-install nixos-generate-config bc)
+    local -a required_deps=(bash sfdisk mount umount blkid lsblk nixos-install nixos-generate-config)
 
     local dep
     for dep in "${required_deps[@]}"; do
@@ -136,7 +136,12 @@ check_dependencies() {
 
 is_efi()      { [[ -d /sys/firmware/efi ]]; }
 is_root()     { [[ "$(id -u)" -eq 0 ]]; }
-has_network() { ping -c 1 -W 3 nixos.org &>/dev/null || ping -c 1 -W 3 cache.nixos.org &>/dev/null; }
+# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+has_network() {
+    ping -c 1 -W 3 nixos.org &>/dev/null && return 0
+    ping -c 1 -W 3 cache.nixos.org &>/dev/null && return 0
+    curl -fsSL --max-time 5 -o /dev/null https://cache.nixos.org/nix-cache-info &>/dev/null
+}
 # is_supported_arch — hardwired for x86_64. The nixos-install path, x86_64 channel
 # and bundled x86_64 gum binary are x86_64-only. On aarch64/ARM (Surface Laptop 7 /
 # Snapdragon X, ARM laptops/SBCs) it would WIPE THE DISK then fail. NOT bypassable.

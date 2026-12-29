@@ -318,7 +318,7 @@ top
 
 - **`git clone` — SSL certificate not yet valid** — zegar systemowy jest przestarzały. Ustaw datę: `date -s "2026-03-09 12:00:00"` (wstaw aktualną).
 - **`git clone` — Permission denied (publickey)** — użyj HTTPS: `git clone https://github.com/szoniu/nixos.git`, nie SSH (`git@github.com:...`).
-- **Preflight: "Network connectivity required"** — installer pinguje `nixos.org` i `google.com`. Jeśli sieć działa ale DNS nie, dodaj ręcznie: `echo "nameserver 8.8.8.8" >> /etc/resolv.conf`.
+- **Preflight: "Network connectivity required"** — installer pinguje `nixos.org` i `cache.nixos.org`, a bez odpowiedzi próbuje jeszcze HTTPS (`cache.nixos.org`). Jeśli sieć działa ale DNS nie, dodaj ręcznie: `echo "nameserver 8.8.8.8" >> /etc/resolv.conf`.
 
 #### W trakcie instalacji
 

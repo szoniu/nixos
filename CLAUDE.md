@@ -64,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_shrink, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_preflight, test_shrink, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
@@ -241,6 +241,7 @@ bash tests/test_progress.sh        # Kiedy dysk wolno partycjonować, a kiedy ni
 bash tests/test_resume_flow.sh     # --resume od wiersza poleceń po kreator, dane wznowienia na dysku
 bash tests/test_luks_container.sh  # Czyj jest kontener: stary nagłówek, zajęta nazwa cryptroot
 bash tests/test_gum_keys.sh        # Enter przed narysowaniem okna gum, stan terminala po wyjściu
+bash tests/test_preflight.sh       # Czego instalator wymaga od nośnika, sieć bez pinga
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
 bash tests/test_dualboot_partition.sh # Dual-boot: formatowana tylko partycja utworzona przez sfdisk
