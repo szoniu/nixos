@@ -39,6 +39,8 @@ _plan() {
       if [[ "$1" == auto ]]; then disk_plan_auto; else disk_plan_dualboot; fi >/dev/null 2>&1
       printf '%s\n' "${DISK_ACTIONS[@]}" | sed 's/.*|||//' | awk '/^cryptsetup/ { print $2 } /^mkfs.ext4/ { print $1, $NF } /^bash/ { print }' | paste -sd'|'; echo "on ${LUKS_PARTITION}" ) | paste -sd' '
 }
+assert_eq "no question that only the log would show" "1" \
+    "$( ( TARGET_DISK=/dev/dysk PARTITION_SCHEME=auto FILESYSTEM=ext4 SWAP_TYPE=none ENCRYPTION=luks; disk_plan_auto >/dev/null 2>&1; printf '%s\n' "${DISK_ACTIONS[@]}" ) | grep -c 'luksFormat --batch-mode --verify-passphrase' )"
 assert_eq "whole disk: a new container" "luksFormat|open|mkfs.ext4 /dev/mapper/cryptroot on /dev/dysk2" "$(_plan auto)"
 assert_eq "dual-boot on an existing partition: a new container too" "luksFormat|open|mkfs.ext4 /dev/mapper/cryptroot on /dev/dysk5" "$(_plan dual-boot /dev/dysk5)"
 assert_eq "…also when the config names the mapping from an earlier attempt" "luksFormat|open|mkfs.ext4 /dev/mapper/cryptroot on /dev/dysk5" \

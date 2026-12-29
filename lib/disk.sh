@@ -73,8 +73,11 @@ _plan_luks_setup() {
         return 0
     fi
 
+    # --batch-mode: the output of a plan step goes to the log, and with it went the
+    # question "Are you sure?" — the installer waited for an answer nobody saw. Erasing
+    # was confirmed in the wizard. The passphrase is asked for on the terminal, twice.
     disk_plan_add "Setup LUKS encryption on ${part}" \
-        cryptsetup luksFormat --type luks2 "${part}"
+        cryptsetup luksFormat --batch-mode --verify-passphrase --type luks2 "${part}"
     # No "already open" shortcut: a mapping of this name that is open now belongs
     # to another disk, and mkfs comes next (void#46).
     disk_plan_add "Open LUKS partition" \
