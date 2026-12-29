@@ -571,7 +571,9 @@ NIX
 NIX
     fi
 
-    [[ ${has_peripherals} -eq 1 ]] && echo ""
+    # Not "&& echo": as the last command it is the function's result, and a machine
+    # without any of these devices ended the installer here without a word
+    if [[ ${has_peripherals} -eq 1 ]]; then echo ""; fi
 }
 
 _nix_audio() {
