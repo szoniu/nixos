@@ -207,6 +207,8 @@ Co przetrwało na dysku docelowym:
 - **Checkpointy** — pliki w `/tmp/nixos-installer-checkpoints/` na partycji docelowej
 - **Config** — `/tmp/nixos-installer.conf` na partycji docelowej (zapisywany po fazie partycjonowania)
 
+`--resume` **nigdy nie partycjonuje ani nie formatuje**: montuje znalezioną instalację albo kończy komunikatem. Nazwy partycji przelicza od miejsca, w którym znalazł dane, więc inna kolejność dysków po restarcie nie szkodzi. Zaszyfrowany dysk otwiera po podaniu hasła. Wybór innego dysku w kreatorze to nowa instalacja na nim, a przerwana zostaje nietknięta.
+
 ### Drugie TTY — twój najlepszy przyjaciel
 
 Podczas instalacji masz dostęp do wielu konsol. Przełączaj się przez **Ctrl+Alt+F1**...**F6**:

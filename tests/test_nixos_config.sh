@@ -50,6 +50,23 @@ assert_contains "Has flakes" "flakes" "${output}"
 assert_contains "Has stateVersion" "stateVersion" "${output}"
 
 echo ""
+echo "=== Test: a machine with none of the optional devices ==="
+# The way install.sh runs it. Not `|| rc=$?`: that would switch errexit off inside
+# (and so would a check in `if`), and the test would pass with the fault in place.
+set +e
+output=$(
+    set -e; shopt -s inherit_errexit
+    unset ENABLE_FLATPAK ENABLE_HYPRLAND DESKTOP_EXTRAS EXTRA_PACKAGES
+    ENABLE_SSH="no"; ENABLE_BLUETOOTH="no"; ENABLE_PRINTING="no"
+    GPU_VENDOR="none"; GPU_DRIVER="none"; GPU_NVIDIA_OPEN="no"
+    _write_configuration_nix
+)
+rc=$?
+set -e
+assert_contains "The generator does not stop halfway" "rc=0" "rc=${rc}"
+assert_contains "Written to the end" "system.stateVersion" "${output}"
+
+echo ""
 echo "=== Test: configuration.nix (AMD, no NVIDIA) ==="
 GPU_VENDOR="amd"; GPU_DRIVER="amdgpu"; GPU_NVIDIA_OPEN="no"
 ENABLE_SSH="no"; ENABLE_FLATPAK="no"

@@ -28,7 +28,8 @@ lib/
 ├── protection.sh       — Guard: sprawdza $_NIXOS_INSTALLER
 ├── constants.sh        — Stałe, ścieżki, CONFIG_VARS[]
 ├── logging.sh          — elog/einfo/ewarn/eerror/die/die_trace
-├── utils.sh            — try (interactive recovery, text fallback, LIVE_OUTPUT via tee), checkpoint_set/reached/validate/migrate_to_target, cleanup_target_disk, try_resume_from_disk, infer_config_from_partition, is_root/is_efi/has_network
+├── utils.sh            — try (interactive recovery, text fallback, LIVE_OUTPUT via tee), checkpoint_set/reached/validate/migrate_to_target, cleanup_target_disk, infer_config_from_partition, is_root/is_efi/has_network
+├── resume.sh           — Wznowienie: skan dysków, przeliczenie nazw partycji, wybór dysku w kreatorze --resume
 ├── dialog.sh           — Wrapper gum/dialog/whiptail, primitives, wizard runner, bundled gum extraction
 ├── config.sh           — config_save/load/set/get/dump (${VAR@Q}), validate_config()
 ├── hardware.sh         — detect_cpu/gpu(multi-GPU/hybrid)/disks/esp/installed_oses, detect_asus_rog, detect_bluetooth/fingerprint/thunderbolt/sensors/webcam/wwan, serialize/deserialize_detected_oses
@@ -63,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_shrink, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_shrink, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
@@ -93,7 +94,7 @@ Ten moduł generuje `configuration.nix` z wyborów TUI. Składa się z:
 - `${VAR@Q}` — bezpieczny quoting w configach
 - `(( var++ )) || true` — pod set -e
 - `_NIXOS_INSTALLER` — guard w protection.sh
-- `--resume` — `try_resume_from_disk()` skanuje partycje, zwraca 0/1/2
+- `--resume` — `try_resume_from_disk` (`lib/resume.sh`): 0 = config + checkpointy, 1 = tylko checkpointy (odczyt z systemu), 2 = nic, 3 = bez odpowiedzi (`RESUME_PROBLEM`); zasady w „Wznowienie”
 - Config inference — `infer_config_from_partition()` odczytuje fstab, hostname, timezone, keymap, crypttab
 
 ### Hyprland Ecosystem (lib/nixos_config.sh)
@@ -205,6 +206,25 @@ WINDOWS_DETECTED, LINUX_DETECTED, DETECTED_OSES_SERIALIZED
 SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 ```
 
+### Wznowienie (`lib/resume.sh`)
+
+- **`--resume` nigdy nie partycjonuje ani nie formatuje** (`_KEEP_DISK` w `tui/progress.sh`): montuje albo kończy komunikatem. Brak punktu `disks`, nieudane montowanie i „nic nie znaleziono” to powody do zatrzymania, nie do nowej instalacji.
+- **Nazwy partycji z zapisanej konfiguracji są nieaktualne po restarcie.** `rebase_on_found_partition` przelicza je od partycji, na której leżą dane. Na tym samym dysku tożsamością jest numer partycji; ESP albo swap na innym dysku tylko po UUID (fstab albo `ESP_UUID`/`SWAP_UUID`), inaczej stop. `ROOT_UUID` mówi, czyja jest konfiguracja.
+- **Punkty kontrolne w `/tmp` na dysku to jeszcze nie przerwana instalacja:** ukończony system też je ma (`finalize` = pomijany), tak samo system, z którego uruchomiono instalator. Czytane jest tylko to, co należy do roota i nie jest dowiązaniem.
+- **Konfiguracja z dysku to dane, nie kod:** `config_load` wykonuje plik jako powłokę, więc `_is_plain_config` wpuszcza tylko linie `NAZWA='wartość'`.
+- **Wybór innego dysku w kreatorze `--resume` = nowa instalacja na nim** (`resume_abandon`): stary dysk zostaje nietknięty, razem z punktami kontrolnymi. Ten sam dysk = wznowienie bez pytania o schemat (`_keep_resumed_disk`).
+- **Kopia danych z dysku leży we własnym katalogu** (`_RESUME_DIR`), nie w `CHECKPOINT_DIR` z `/tmp`; zwykłe uruchomienie punkty z `/tmp` kasuje, bo nie mówią nic o wybranym dysku.
+- `mount_filesystems` przerywa, gdy w `MOUNTPOINT` jest root innego dysku. `checkpoint_set` najpierw zrzuca dane na dysk (`sync -f`).
+- **LUKS:** plan zawsze zakłada nowy kontener, a partycja LUKS albo LVM w dual-boocie wymaga `ERASE`. Otwarte `/dev/mapper/cryptroot` jest nasze tylko wtedy, gdy leży na zastępowanej partycji (`_mapping_is_ours`); zajęta nazwa zatrzymuje instalację przed pierwszym zapisem. Zamknięte kontenery `--resume` przeszukuje po podaniu hasła.
+- **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
+- **Pliki w `/etc` zainstalowanego NixOS to dowiązania bezwzględne do `/etc/static`:** czytane z zewnątrz pokazują live ISO. Punkty montowania bierz z `hardware-configuration.nix` (`_installed_fstab`), a zwykłe pliki przez `_installed_file`.
+- **`[[ warunek ]] && polecenie` nigdy jako ostatnia linia funkcji:** jej wynikiem staje się 1 i `set -e` kończy instalator bez komunikatu. Tak padał `configuration.nix` na komputerze bez Bluetooth i podobnych urządzeń. Pisz pełne `if`.
+- **Polecenie z planu dysku nie może o nic pytać na wyjściu:** idzie ono do logu, więc pytania nikt nie zobaczy (`luksFormat` bez `--batch-mode`).
+- **O zajętą nazwę kontenera pytaj przez `MAPPER_DIR`**, a test, który ładuje `lib/disk.sh`, ustawia własny katalog: komputer, na którym biegną testy, może mieć prawdziwy `/dev/mapper/cryptroot`.
+- **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
+
+- **O wszystko pyta `_gum_ask`** (`lib/dialog.sh`): na czas okna wyłącza zamianę Entera na znak nowej linii (`stty -icrnl`), bo Enter wciśnięty przed narysowaniem okna przesuwał wybór w dół (void#54). Stan terminala wraca po każdym wyjściu, przy Ctrl-C przez `restore_terminal` w pułapce wyjścia.
+
 ## Testy
 
 ```bash
@@ -216,7 +236,11 @@ bash tests/test_hybrid_gpu.sh      # Hybrid GPU + recommendation
 bash tests/test_validate.sh        # Config validation before install
 bash tests/test_peripherals.sh     # Peripheral detection + config vars
 bash tests/test_checkpoint.sh      # Checkpoint set/reached/validate/migrate
-bash tests/test_resume.sh          # Resume from disk detection
+bash tests/test_resume.sh          # Wznowienie: skan, LUKS, cudze i ukończone systemy, nazwy partycji po zmianie dysków
+bash tests/test_progress.sh        # Kiedy dysk wolno partycjonować, a kiedy nigdy
+bash tests/test_resume_flow.sh     # --resume od wiersza poleceń po kreator, dane wznowienia na dysku
+bash tests/test_luks_container.sh  # Czyj jest kontener: stary nagłówek, zajęta nazwa cryptroot
+bash tests/test_gum_keys.sh        # Enter przed narysowaniem okna gum, stan terminala po wyjściu
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
 bash tests/test_dualboot_partition.sh # Dual-boot: formatowana tylko partycja utworzona przez sfdisk
@@ -235,10 +259,9 @@ bash tests/test_preset_wizard.sh   # Kreator po presecie: przeskok, droga wstecz
 - **Dual-boot: numeru nowej partycji nigdy nie wyliczaj.** `sfdisk --append` bierze pierwszy wolny, więc przy partycjach 1, 2, 4 tworzy 3, a „liczba + 1” i „ostatnia z listy” wskazują 4, czyli cudze dane. `_disk_resolve_appended_root` porównuje tablicę partycji sprzed i po podziale (`sfdisk --dump`, nie `lsblk`: udev czyta tablicę ponownie i jądro na chwilę gubi partycje) i przerywa, gdy nowa nie jest dokładnie jedna; LUKS i `mkfs` trafiają do planu dopiero potem. Pilnuje tego `tests/test_dualboot_partition.sh` (prawdziwy `sfdisk` na obrazie w pliku).
 - **`screen_disk_select` po wyborze schematu robi `unset` partycji roota i zmniejszania:** partycja, której skasowania użytkownik nie potwierdził słowem `ERASE`, zostawała w `ROOT_PARTITION` i po wyborze „new” była formatowana.
 - **stderr redirect a dialog UI**: Gdy stderr jest przekierowany do log file (`exec 2>>LOG`), `dialog` jest niewidoczny. `try()` musi tymczasowo przywrócić stderr (fd 4). Wzorzec: `if { true >&4; } 2>/dev/null; then exec 2>&4; fi`.
-- **`try_resume_from_disk()` zwraca 0/1/2, nie boolean**: 0 = config + checkpointy, 1 = tylko checkpointy, 2 = nic. Nie używać `if try_resume_from_disk` — zawsze `rc=0; try_resume_from_disk || rc=$?; case ${rc}`.
+- **`try_resume_from_disk()` zwraca 0/1/2/3, nie boolean**: nie używać `if try_resume_from_disk` — zawsze `rc=0; try_resume_from_disk || rc=$?; case ${rc}`.
 - **Checkpointy na dysku docelowym**: Po zamontowaniu dysku checkpointy migrują z `/tmp` na `${MOUNTPOINT}/tmp/nixos-installer-checkpoints/`. Reformatowanie dysku kasuje checkpointy. `checkpoint_validate()` weryfikuje artefakty.
 - **`cleanup_target_disk()`**: Odmontowuje partycje i swap przed `sfdisk`. Bez tego `sfdisk` odmawia zapisu na dysk w użyciu.
-- **Config inference testowanie**: `_RESUME_TEST_DIR` + `_INFER_UUID_MAP` pozwalają testować bez prawdziwego mount/blkid.
 - **POSIX grep (no PCRE)**: NixOS Live may not have `grep -P`. All `grep -oP` replaced with `sed` POSIX equivalents (e.g. `sed -n 's/.*\[\([0-9a-fA-F]\{4\}:[0-9a-fA-F]\{4\}\)\].*/\1/p'`).
 - **gum TUI backend**: `data/gum.tar.gz` extracted to `/tmp/nixos-installer-gum/`. Opt-out: `GUM_BACKEND=0`. Priority: gum > dialog > whiptail.
 

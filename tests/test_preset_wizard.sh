@@ -24,6 +24,7 @@ export DRY_RUN=1
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
 source "${LIB_DIR}/dialog.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/disk.sh"
@@ -32,6 +33,9 @@ source "${TUI_DIR}/preset_load.sh"
 source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/user_config.sh"
 source "${TUI_DIR}/summary.sh"
+
+# Not /dev/mapper: this machine may have a cryptroot of its own
+MAPPER_DIR="${TEST_TMPDIR}/mapper"; mkdir -p "${MAPPER_DIR}"
 
 PASS=0
 FAIL=0
@@ -231,7 +235,6 @@ assert_eq "podsumowanie z układem"        "Subvolumes: @:/"  "$(BTRFS_SUBVOLUME
 _inferred() {
     (
         unset BTRFS_SUBVOLUMES
-        export _INFER_UUID_MAP="${TEST_TMPDIR}/uuid_map"; : > "${_INFER_UUID_MAP}"
         mkdir -p "${TEST_TMPDIR}/inst/etc"
         echo "/dev/fake2  /  btrfs  $1  0 1" > "${TEST_TMPDIR}/inst/etc/fstab"
         _infer_from_fstab "${TEST_TMPDIR}/inst" >/dev/null 2>&1 || true

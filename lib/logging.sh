@@ -10,7 +10,9 @@ _log() {
     local timestamp
     timestamp="$(date '+%Y-%m-%d %H:%M:%S')"
 
-    echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}" 2>/dev/null
+    # The log lies on the target disk. Once that is unmounted the file cannot be
+    # opened, and under set -e the next message ended a finished installation.
+    { echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}"; } 2>/dev/null || true
 
     if [[ -t 2 ]]; then
         echo -e "${color}[${level}]${RESET} ${msg}" >&2
@@ -34,6 +36,9 @@ ewarn()  { _log "WARN"  "${YELLOW}" "$@"; }
 eerror() { _log "ERROR" "${RED}"    "$@"; }
 
 die() {
+    # During the phases stderr goes to the log (fd 4 is the terminal). The reason
+    # for stopping has to be on the screen, not only in the file.
+    if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     eerror "$@"
     exit 1
 }

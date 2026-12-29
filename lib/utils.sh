@@ -142,7 +142,21 @@ has_network() { ping -c 1 -W 3 nixos.org &>/dev/null || ping -c 1 -W 3 cache.nix
 # Snapdragon X, ARM laptops/SBCs) it would WIPE THE DISK then fail. NOT bypassable.
 is_supported_arch() { case "$(uname -m 2>/dev/null)" in x86_64|amd64) return 0 ;; *) return 1 ;; esac; }
 
-checkpoint_set()     { mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/$1"; einfo "Checkpoint set: $1"; }
+# checkpoint_set — Mark a phase as completed
+#
+# What the checkpoint stands for goes to the disk first. After a power cut the
+# checkpoint could be there while files of its phase were still empty, and --resume
+# would skip that phase. The ESP is a filesystem of its own.
+checkpoint_set() {
+    local name="$1"
+    mkdir -p "${CHECKPOINT_DIR}"
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
+        if [[ -d "${MOUNTPOINT}/boot" ]]; then sync -f "${MOUNTPOINT}/boot" 2>/dev/null || true; fi
+    fi
+    touch "${CHECKPOINT_DIR}/${name}"
+    einfo "Checkpoint set: ${name}"
+}
 checkpoint_reached() { [[ -f "${CHECKPOINT_DIR}/$1" ]]; }
 checkpoint_clear()   { rm -rf "${CHECKPOINT_DIR}"; einfo "All checkpoints cleared"; }
 
@@ -166,16 +180,23 @@ checkpoint_validate() {
 }
 
 # checkpoint_migrate_to_target — Move checkpoints from /tmp to target disk
+# Called after mounting filesystems so checkpoints survive reformat
+#
+# The set in CHECKPOINT_DIR is the one that counts. With --resume it is a copy of
+# what the target has, without those that failed validation: left on the target, they
+# came back here and their phases were skipped after all.
 checkpoint_migrate_to_target() {
-    local target_dir="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
+    local target_dir="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}" f
     [[ "${CHECKPOINT_DIR}" == "${target_dir}" ]] && return 0
-    mkdir -p "${target_dir}"
-    if [[ -d "${CHECKPOINT_DIR}" ]]; then
-        if cp -a "${CHECKPOINT_DIR}/"* "${target_dir}/" 2>/dev/null; then
-            rm -rf "${CHECKPOINT_DIR}"
-        else
-            ewarn "Failed to copy checkpoints to target — keeping originals"
-        fi
+    mkdir -p "${target_dir}" "${CHECKPOINT_DIR}"
+    if cp -a "${CHECKPOINT_DIR}/." "${target_dir}/" 2>/dev/null; then
+        for f in "${target_dir}"/*; do
+            if [[ -f "${f}" && ! -e "${CHECKPOINT_DIR}/${f##*/}" ]]; then rm -f "${f}"; fi
+        done
+        rm -rf "${CHECKPOINT_DIR}"
+    else
+        ewarn "Failed to copy checkpoints to target — keeping originals in ${CHECKPOINT_DIR}"
+        return 0
     fi
     CHECKPOINT_DIR="${target_dir}"
     export CHECKPOINT_DIR
@@ -191,22 +212,25 @@ cleanup_target_disk() {
 
     local swap_dev
     while IFS=' ' read -r swap_dev _; do
-        [[ "${swap_dev}" == "${disk}"* ]] || continue
+        [[ "${swap_dev}" =~ ^"${disk}"p?[0-9]+$ ]] || continue
         ewarn "Deactivating swap on ${swap_dev}"
         swapoff "${swap_dev}" 2>/dev/null || true
-    done < <(awk 'NR>1 {print $1}' /proc/swaps 2>/dev/null || true)
+    done < <(awk 'NR>1 {print $1}' "${PROC_SWAPS:-/proc/swaps}" 2>/dev/null || true)
 
     local mnt_dev mnt_point
     while IFS=' ' read -r mnt_dev mnt_point _; do
-        [[ "${mnt_dev}" == "${disk}"* ]] || continue
+        # Partitions by name, and our own container. Whatever else is stacked on this
+        # disk (another system, LVM) can be in use right now and is not ours.
+        [[ "${mnt_dev}" =~ ^"${disk}"p?[0-9]+$ ]] || \
+            { [[ "${mnt_dev}" == "/dev/mapper/${LUKS_NAME}" ]] && _mapping_is_ours; } || continue
         ewarn "Unmounting ${mnt_point} (${mnt_dev})"
         umount -l "${mnt_point}" 2>/dev/null || true
-    done < <(awk '{print $1, $2}' /proc/mounts 2>/dev/null | sort -k2 -r || true)
+    done < <(awk '{print $1, $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -k2 -r || true)
 
-    if command -v cryptsetup &>/dev/null && [[ -b /dev/mapper/cryptroot ]]; then
-        local backing
-        backing=$(cryptsetup status cryptroot 2>/dev/null | awk '/device:/ {print $2}') || true
-        if [[ "${backing}" == "${disk}"* ]]; then
+    # Only a container the plan is about to replace. One of the same name on another
+    # disk, or beside us in dual-boot, belongs to somebody else (void#46).
+    if [[ -b "${MAPPER_DIR}/cryptroot" ]]; then
+        if _mapping_is_ours; then
             ewarn "Closing LUKS on cryptroot"
             # First unmount anything under MOUNTPOINT that may hold the device open
             local _mp
@@ -228,185 +252,94 @@ cleanup_target_disk() {
     fi
 }
 
-# --- Resume from disk ---
-
-RESUME_FOUND_PARTITION=""
-RESUME_FOUND_FSTYPE=""
-RESUME_HAS_CONFIG=0
-
-_scan_partition_for_resume() {
-    local part="$1" fstype="$2"
-    _SCAN_HAS_CHECKPOINTS=0
-    _SCAN_HAS_CONFIG=0
-    _SCAN_MOUNTPOINT=""
-
-    if [[ -n "${_RESUME_TEST_DIR:-}" ]]; then
-        local fake_mp="${_RESUME_TEST_DIR}/mnt/${part##*/}"
-        if [[ -d "${fake_mp}${CHECKPOINT_DIR_SUFFIX}" ]] && ls "${fake_mp}${CHECKPOINT_DIR_SUFFIX}/"* &>/dev/null 2>&1; then
-            _SCAN_HAS_CHECKPOINTS=1
-            _SCAN_MOUNTPOINT="${fake_mp}"
-        fi
-        [[ -f "${fake_mp}/tmp/nixos-installer.conf" ]] && _SCAN_HAS_CONFIG=1
-        return 0
-    fi
-
-    if findmnt -rn -S "${part}" &>/dev/null; then
-        local existing_mp
-        existing_mp=$(findmnt -rn -o TARGET -S "${part}" | head -1) || true
-        if [[ -n "${existing_mp}" ]]; then
-            if [[ -d "${existing_mp}${CHECKPOINT_DIR_SUFFIX}" ]] && ls "${existing_mp}${CHECKPOINT_DIR_SUFFIX}/"* &>/dev/null 2>&1; then
-                _SCAN_HAS_CHECKPOINTS=1
-                _SCAN_MOUNTPOINT="${existing_mp}"
-            fi
-            [[ -f "${existing_mp}/tmp/nixos-installer.conf" ]] && _SCAN_HAS_CONFIG=1
-            return 0
-        fi
-    fi
-
-    local mp
-    mp=$(mktemp -d "${TMPDIR:-/tmp}/nixos-resume-scan.XXXXXX")
-    local mounted=0
-    if mount -o ro "${part}" "${mp}" 2>/dev/null; then
-        mounted=1
-    elif [[ "${fstype}" == "btrfs" ]]; then
-        mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null && mounted=1
-    fi
-
-    if [[ ${mounted} -eq 1 ]]; then
-        if [[ -d "${mp}${CHECKPOINT_DIR_SUFFIX}" ]] && ls "${mp}${CHECKPOINT_DIR_SUFFIX}/"* &>/dev/null 2>&1; then
-            _SCAN_HAS_CHECKPOINTS=1
-        fi
-        [[ -f "${mp}/tmp/nixos-installer.conf" ]] && _SCAN_HAS_CONFIG=1
-        umount "${mp}" 2>/dev/null || true
-    fi
-    rmdir "${mp}" 2>/dev/null || true
-    return 0
-}
-
-_recover_resume_data() {
-    local part="$1" fstype="$2"
-
-    if [[ -n "${_RESUME_TEST_DIR:-}" ]]; then
-        local fake_mp="${_RESUME_TEST_DIR}/mnt/${part##*/}"
-        mkdir -p "${CHECKPOINT_DIR}"
-        cp -a "${fake_mp}${CHECKPOINT_DIR_SUFFIX}/"* "${CHECKPOINT_DIR}/" 2>/dev/null || true
-        if [[ -f "${fake_mp}/tmp/nixos-installer.conf" ]]; then
-            (umask 077; cp "${fake_mp}/tmp/nixos-installer.conf" "${CONFIG_FILE}")
-        fi
-        return 0
-    fi
-
-    local mp
-    mp=$(mktemp -d "${TMPDIR:-/tmp}/nixos-resume-recover.XXXXXX")
-    local mounted=0
-
-    if findmnt -rn -S "${part}" &>/dev/null; then
-        local existing_mp
-        existing_mp=$(findmnt -rn -o TARGET -S "${part}" | head -1) || true
-        [[ -n "${existing_mp}" ]] && { mp="${existing_mp}"; mounted=2; }
-    fi
-
-    if [[ ${mounted} -eq 0 ]]; then
-        if mount -o ro "${part}" "${mp}" 2>/dev/null; then
-            mounted=1
-        elif [[ "${fstype}" == "btrfs" ]]; then
-            mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null && mounted=1
-        fi
-    fi
-
-    if [[ ${mounted} -gt 0 ]]; then
-        mkdir -p "${CHECKPOINT_DIR}"
-        cp -a "${mp}${CHECKPOINT_DIR_SUFFIX}/"* "${CHECKPOINT_DIR}/" 2>/dev/null || true
-        einfo "Recovered checkpoints from ${part}"
-        if [[ -f "${mp}/tmp/nixos-installer.conf" ]]; then
-            (umask 077; cp "${mp}/tmp/nixos-installer.conf" "${CONFIG_FILE}")
-            einfo "Recovered config from ${part}"
-        fi
-        [[ ${mounted} -eq 1 ]] && umount "${mp}" 2>/dev/null || true
-    fi
-    [[ ${mounted} -ne 2 ]] && rmdir "${mp}" 2>/dev/null || true
-    return 0
-}
-
-# try_resume_from_disk — Returns: 0=config+checkpoints, 1=only checkpoints, 2=nothing
-try_resume_from_disk() {
-    RESUME_FOUND_PARTITION=""
-    RESUME_HAS_CONFIG=0
-    einfo "Scanning partitions for previous installation data..."
-
-    local found_part="" found_fstype="" found_config=0
-
-    if [[ -n "${_RESUME_TEST_DIR:-}" ]]; then
-        local part fstype
-        while IFS=' ' read -r part fstype; do
-            [[ -z "${part}" || -z "${fstype}" ]] && continue
-            case "${fstype}" in ext4|ext3|xfs|btrfs) ;; *) continue ;; esac
-            _scan_partition_for_resume "${part}" "${fstype}"
-            if [[ ${_SCAN_HAS_CHECKPOINTS} -eq 1 ]]; then
-                found_part="${part}"; found_fstype="${fstype}"; found_config=${_SCAN_HAS_CONFIG}; break
-            fi
-        done < "${_RESUME_TEST_DIR}/partitions.list"
-    else
-        local part fstype
-        while IFS=' ' read -r part fstype; do
-            [[ -z "${part}" || -z "${fstype}" ]] && continue
-            case "${fstype}" in ext4|ext3|xfs|btrfs) ;; *) continue ;; esac
-            _scan_partition_for_resume "${part}" "${fstype}"
-            if [[ ${_SCAN_HAS_CHECKPOINTS} -eq 1 ]]; then
-                found_part="${part}"; found_fstype="${fstype}"; found_config=${_SCAN_HAS_CONFIG}; break
-            fi
-        done < <(lsblk -lno PATH,FSTYPE 2>/dev/null || true)
-    fi
-
-    if [[ -z "${found_part}" ]]; then
-        ewarn "No previous installation data found on any partition"
-        return 2
-    fi
-
-    einfo "Found resume data on ${found_part} (${found_fstype})"
-    RESUME_FOUND_PARTITION="${found_part}"
-    RESUME_FOUND_FSTYPE="${found_fstype}"
-    export RESUME_FOUND_PARTITION RESUME_FOUND_FSTYPE
-    _recover_resume_data "${found_part}" "${found_fstype}"
-
-    if [[ ${found_config} -eq 1 ]]; then
-        RESUME_HAS_CONFIG=1; export RESUME_HAS_CONFIG
-        einfo "Resume: config + checkpoints recovered from ${found_part}"
-        return 0
-    else
-        RESUME_HAS_CONFIG=0; export RESUME_HAS_CONFIG
-        ewarn "Resume: checkpoints recovered but no config found on ${found_part}"
-        return 1
-    fi
-}
-
 # --- Config inference ---
 
+# _partition_to_disk — Strip partition suffix to get disk device
+# /dev/sda2 -> /dev/sda, /dev/nvme0n1p3 -> /dev/nvme0n1, /dev/mmcblk0p1 -> /dev/mmcblk0
+# By name only: the device may not exist (a config written on another boot).
 _partition_to_disk() {
     local part="$1"
-    if [[ "${part}" =~ ^(/dev/nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then echo "${BASH_REMATCH[1]}"
-    elif [[ "${part}" =~ ^(/dev/mmcblk[0-9]+)p[0-9]+$ ]]; then echo "${BASH_REMATCH[1]}"
-    elif [[ "${part}" =~ ^(/dev/[a-z]+)[0-9]+$ ]]; then echo "${BASH_REMATCH[1]}"
-    else echo "${part}"; fi
+    if [[ "${part}" =~ ^(/dev/[a-z]+[0-9]([a-z0-9]*[0-9])?)p[0-9]+$ ]]; then
+        echo "${BASH_REMATCH[1]}"
+    elif [[ "${part}" =~ ^/dev/(mmcblk|loop|nbd|pmem|md)[0-9]+$ ]]; then
+        echo "${part}"
+    elif [[ "${part}" =~ ^(/dev/[a-z]+)[0-9]+$ ]]; then
+        echo "${BASH_REMATCH[1]}"
+    else
+        echo "${part}"
+    fi
 }
 
+# _partition_path — Device path of partition number $2 on disk $1
+_partition_path() {
+    if [[ "$1" =~ [0-9]$ ]]; then echo "$1p$2"; else echo "$1$2"; fi
+}
+
+# whole_disk_of — The disk an existing device is on, through LUKS and LVM too
+whole_disk_of() {
+    local disk
+    disk=$(lsblk -nsrpo NAME,TYPE "$1" 2>/dev/null | awk '$2 == "disk" { print $1; exit }') || true
+    if [[ -n "${disk}" ]]; then echo "${disk}"; else _partition_to_disk "$1"; fi
+}
+
+# is_on_partition — is device $1 the partition $2, or built on it (LUKS, LVM)?
+is_on_partition() {
+    [[ -n "$1" && -n "$2" ]] || return 1
+    same_device "$1" "$2" || \
+        lsblk -nsrpo NAME "$1" 2>/dev/null | grep -xF -- "$2" >/dev/null
+}
+
+# same_device — do two paths name the same device?
+same_device() {
+    local first
+    # A path that leads nowhere is not the same device as another such path
+    first=$(readlink -f "$1" 2>/dev/null) || return 1
+    [[ -n "${first}" && "${first}" == "$(readlink -f "$2" 2>/dev/null)" ]]
+}
+
+# luks_backing_device — The partition under an open mapping (empty if not open)
+luks_backing_device() {
+    # status exits non-zero for a closed mapping; "not open" is an answer here
+    { cryptsetup status "$1" 2>/dev/null || true; } | \
+        sed -n 's/^[[:space:]]*device:[[:space:]]*//p' | head -1
+}
+
+# _resolve_uuid — Resolve UUID to device path
 _resolve_uuid() {
-    local uuid="$1"
-    if [[ -n "${_INFER_UUID_MAP:-}" && -f "${_INFER_UUID_MAP}" ]]; then
-        sed -n "s/^${uuid} //p" "${_INFER_UUID_MAP}" || true
-    else
-        blkid -U "${uuid}" 2>/dev/null || true
+    blkid -U "$1" 2>/dev/null || true
+}
+
+# _installed_file — A file of the installed system, or nothing
+#
+# On NixOS most of /etc are absolute links to /etc/static. Followed from outside, they
+# lead to the files of the LIVE system, with its hostname and its disks.
+_installed_file() {
+    if [[ -f "$1" && ! -L "$1" ]]; then cat "$1"; fi
+}
+
+# _installed_fstab — Mounts of the installed system, in the form of an fstab
+# hardware-configuration.nix is a plain file, there from the first phase after the
+# disks; /etc/fstab comes much later and is a link.
+_installed_fstab() {
+    local nix="$1/etc/nixos/hardware-configuration.nix"
+    if [[ ! -f "${nix}" ]] || ! grep 'fileSystems\."' "${nix}" >/dev/null 2>&1; then
+        _installed_file "$1/etc/fstab"
+        return 0
     fi
+    awk '
+        function dev(s) { sub(/^[^"]*"/, "", s); sub(/".*/, "", s); sub(/^\/dev\/disk\/by-uuid\//, "UUID=", s); return s }
+        /fileSystems\."/ { mp = $0; sub(/^[^"]*"/, "", mp); sub(/".*/, "", mp); d = fs = o = "" }
+        /swapDevices/    { swap = 1 }
+        /device = "/     { if (swap) print dev($0), "none", "swap", "sw", "0 0"; else d = dev(substr($0, index($0, "device = "))) }
+        /fsType = "/     { fs = dev(substr($0, index($0, "fsType = "))) }
+        /options = \[/   { o = substr($0, index($0, "[") + 1); sub(/\].*/, "", o); gsub(/"/, "", o); gsub(/^ +| +$/, "", o); gsub(/ +/, ",", o) }
+        /};/ && mp != "" { print d, mp, fs, (o == "" ? "defaults" : o), "0 0"; mp = "" }
+        swap && /\]/     { swap = 0 }
+    ' "${nix}"
 }
 
 _infer_from_fstab() {
-    # Dwa osobne `local`: rozwijanie ${mp} w TYM SAMYM `local`, w którym jest
-    # przypisywane, nie ma gwarancji kolejności (SC2318). Bash akurat robi to
-    # od lewej, ale to nie jest własność, na której warto opierać ścieżkę
-    # odczytu fstab przy resume.
     local mp="$1"
-    local fstab="${mp}/etc/fstab"
-    [[ -f "${fstab}" ]] || return 0
     local line dev mpoint fstype opts rest
     while IFS= read -r line; do
         [[ "${line}" =~ ^[[:space:]]*# ]] && continue
@@ -426,21 +359,33 @@ _infer_from_fstab() {
                         # No subvol= means installed without subvolumes; left
                         # unset, config_load would fill in the default layout.
                         BTRFS_SUBVOLUMES=""
-                        [[ "${opts}" =~ subvol= ]] && BTRFS_SUBVOLUMES="yes"
+                        # The layout itself: a bare "yes" was read by
+                        # mount_filesystems as a subvolume of that name.
+                        [[ "${opts}" =~ subvol=/?([^,:]+) ]] && BTRFS_SUBVOLUMES="${BASH_REMATCH[1]}:/"
                         export BTRFS_SUBVOLUMES ;;
                 esac ;;
             /boot/efi|/boot|/efi)
                 [[ "${fstype}" == "vfat" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]] && { ESP_PARTITION="${dev}"; export ESP_PARTITION; } ;;
         esac
+        # The other btrfs subvolumes
+        if [[ "${fstype}" == "btrfs" && "${mpoint}" != "/" && -n "${BTRFS_SUBVOLUMES:-}" && \
+              "${opts}" =~ subvol=/?([^,:]+) && "${mpoint}" == /* && "/${mpoint}/" != */../* && "${mpoint}" != *:* ]]; then
+            BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]}:${mpoint}"
+        fi
+
         if [[ "${fstype}" == "swap" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]]; then
             SWAP_PARTITION="${dev}"; SWAP_TYPE="partition"; export SWAP_PARTITION SWAP_TYPE
         fi
-    done < "${fstab}"
+    done < <(_installed_fstab "${mp}")
 }
 
 _infer_from_hostname() {
     local mp="$1"
-    if [[ -f "${mp}/etc/hostname" ]]; then
+    local conf="${mp}/etc/nixos/configuration.nix" name=""
+    if [[ -f "${conf}" ]]; then name=$(sed -n 's/^[[:space:]]*networking\.hostName = "\([^"]*\)";.*/\1/p' "${conf}" | head -1) || name=""; fi
+    if [[ -n "${name}" ]]; then
+        HOSTNAME="${name}"; export HOSTNAME
+    elif [[ -f "${mp}/etc/hostname" && ! -L "${mp}/etc/hostname" ]]; then
         local h; h=$(sed -n '/^[[:space:]]*$/d; /^[[:space:]]*#/d; p; q' "${mp}/etc/hostname") || true
         h="${h%%[[:space:]]*}"
         [[ -n "${h}" ]] && { HOSTNAME="${h}"; export HOSTNAME; }
@@ -457,7 +402,7 @@ _infer_from_timezone() {
 
 _infer_from_keymap() {
     local mp="$1"
-    if [[ -f "${mp}/etc/vconsole.conf" ]]; then
+    if [[ -f "${mp}/etc/vconsole.conf" && ! -L "${mp}/etc/vconsole.conf" ]]; then
         local km; km=$(sed -n "s/^KEYMAP=[\"']*\([^\"']*\).*/\1/p; T; q" "${mp}/etc/vconsole.conf") || true
         [[ -n "${km}" ]] && { KEYMAP="${km}"; export KEYMAP; }
     fi
@@ -465,7 +410,7 @@ _infer_from_keymap() {
 
 _infer_encryption() {
     local mp="$1"
-    if [[ -f "${mp}/etc/crypttab" ]]; then
+    if [[ -f "${mp}/etc/crypttab" && ! -L "${mp}/etc/crypttab" ]]; then
         local line
         while IFS= read -r line; do
             [[ "${line}" =~ ^[[:space:]]*# ]] && continue
@@ -494,87 +439,46 @@ _infer_sufficient_config() {
     return 0
 }
 
-# infer_config_from_partition — Returns: 0=sufficient, 1=insufficient
-infer_config_from_partition() {
-    local part="$1" fstype="$2" mp="" need_unmount=0
-
-    ROOT_PARTITION="${part}"; FILESYSTEM="${fstype}"; TARGET_DISK=$(_partition_to_disk "${part}")
-    export ROOT_PARTITION FILESYSTEM TARGET_DISK
-
-    if [[ -n "${_RESUME_TEST_DIR:-}" ]]; then
-        mp="${_RESUME_TEST_DIR}/mnt/${part##*/}"
-    else
-        if findmnt -rn -S "${part}" &>/dev/null; then
-            mp=$(findmnt -rn -o TARGET -S "${part}" | head -1) || true
-        fi
-        if [[ -z "${mp}" ]]; then
-            mp=$(mktemp -d "${TMPDIR:-/tmp}/nixos-infer.XXXXXX")
-            if mount -o ro "${part}" "${mp}" 2>/dev/null; then need_unmount=1
-            elif [[ "${fstype}" == "btrfs" ]]; then
-                mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null && need_unmount=1
-            fi
-        fi
-    fi
-
+# _infer_all — Run every reader against one root directory
+_infer_all() {
+    local mp="$1"
+    # Each one is defensive: a missing file means "nothing learned"
     _infer_from_fstab "${mp}"
     _infer_from_hostname "${mp}"
     _infer_from_timezone "${mp}"
     _infer_from_keymap "${mp}"
     _infer_encryption "${mp}"
+    return 0
+}
+
+# infer_config_from_partition — Read config from an installed system's files
+# Usage: infer_config_from_partition /dev/sdX2 ext4
+# Returns: 0 = sufficient config inferred, 1 = insufficient
+infer_config_from_partition() {
+    local part="$1" fstype="$2"
+
+    # Set direct values from arguments
+    ROOT_PARTITION="${part}"
+    FILESYSTEM="${fstype}"
+
+    with_installed_root "${part}" "${fstype}" _infer_all || true
+
+    # crypttab may not be there yet, or may not name the partition. An open
+    # container under the root does.
+    luks_from_mapping "${part}" || true
+
+    # With LUKS the root is /dev/mapper/<name>; the disk is under the container
+    TARGET_DISK=$(whole_disk_of "${LUKS_PARTITION:-${ROOT_PARTITION}}")
+    export ROOT_PARTITION FILESYSTEM TARGET_DISK
     _infer_partition_scheme
 
-    if [[ ${need_unmount} -eq 1 ]]; then
-        umount "${mp}" 2>/dev/null || true; rmdir "${mp}" 2>/dev/null || true
-    elif [[ -z "${_RESUME_TEST_DIR:-}" && -d "${mp}" ]]; then
-        rmdir "${mp}" 2>/dev/null || true
-    fi
-
     if _infer_sufficient_config; then
-        einfo "Config inference: sufficient configuration inferred from ${part}"; return 0
+        einfo "Config inference: sufficient configuration inferred from ${part}"
+        return 0
     else
-        ewarn "Config inference: insufficient data from ${part}"; return 1
+        ewarn "Config inference: insufficient data from ${part}"
+        return 1
     fi
 }
 
 get_cpu_count() { nproc 2>/dev/null || echo 4; }
-
-# _resume_target_has_system — True if the planned root partition already holds
-# an installed NixOS system. A missing 'disks' checkpoint does NOT mean the
-# disk is empty: checkpoint-migration glitches, checkpoint_validate pruning or
-# an aborted re-run can drop it while a fully installed system still sits
-# there. Reformatting on that basis destroys hours of work — this probes
-# READ-ONLY (side-effect free) so the disks phase can refuse the destructive
-# plan and mount what is already present instead.
-#
-# Ported from the Gentoo installer, where a blind reformat nearly wiped a built
-# system twice on a GPD Pocket 4 recovery, and from void (c3f2020).
-#
-# btrfs installs live under subvol=@, so that mount is tried first: a
-# top-level mount succeeds but shows only the subvolumes as directories, so
-# every marker below would miss and the probe would wrongly report "empty".
-_resume_target_has_system() {
-    [[ "${DRY_RUN:-0}" == "1" ]] && return 1
-
-    local root="${ROOT_PARTITION:-}"
-    [[ -b "${root}" ]] || root="${RESUME_FOUND_PARTITION:-}"
-    [[ -b "${root}" ]] || return 1
-
-    local probe found=1 opt
-    probe=$(mktemp -d) || return 1
-
-    for opt in "ro,subvol=@" "ro"; do
-        if mount -o "${opt}" "${root}" "${probe}" 2>/dev/null; then
-            # NixOS markers: the store (present from the very first
-            # nixos-install step) or an ID=nixos os-release.
-            if [[ -d "${probe}/nix/store" ]] || \
-               grep -q '^ID=nixos' "${probe}/etc/os-release" 2>/dev/null; then
-                found=0
-            fi
-            umount "${probe}" 2>/dev/null || umount -l "${probe}" 2>/dev/null || true
-            [[ ${found} -eq 0 ]] && break
-        fi
-    done
-
-    rmdir "${probe}" 2>/dev/null || true
-    return ${found}
-}
