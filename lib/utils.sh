@@ -165,6 +165,19 @@ checkpoint_set() {
 checkpoint_reached() { [[ -f "${CHECKPOINT_DIR}/$1" ]]; }
 checkpoint_clear()   { rm -rf "${CHECKPOINT_DIR}"; einfo "All checkpoints cleared"; }
 
+# remove_config_copies — Delete the configs with password hashes from the system in root $1
+#
+# The one for --resume, what an interrupted config_save has left next to it, and those
+# copied along with the installer, whatever their names.
+remove_config_copies() {
+    local file
+    rm -f "$1${CONFIG_ON_TARGET}" "$1${CONFIG_ON_TARGET}".??????
+    [[ -n "${CHROOT_INSTALLER_DIR:-}" && -d "$1${CHROOT_INSTALLER_DIR:-}" ]] || return 0
+    while IFS= read -r file; do
+        rm -f "${file}"
+    done < <(grep -rlE '^(ROOT|USER)_PASSWORD_HASH=' "$1${CHROOT_INSTALLER_DIR}" 2>/dev/null || true)
+}
+
 # checkpoint_validate — Check if a checkpoint's artifact actually exists
 checkpoint_validate() {
     local name="$1"
