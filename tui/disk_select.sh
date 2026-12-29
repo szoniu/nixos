@@ -2,12 +2,9 @@
 # tui/disk_select.sh — Disk selection + partition scheme + shrink wizard
 source "${LIB_DIR}/protection.sh"
 
-# _opaque_contents <fstype> [partition] — What to say about a partition nobody can look into
+# _opaque_contents — What to say about a partition nobody can look into
 # Empty for everything else.
 _opaque_contents() {
-    if [[ " ${UNREADABLE_PARTITIONS:-} " == *" ${2:-none} "* && -z "${DETECTED_OSES[${2:-none}]:-}" ]]; then
-        echo "$1 that was not shut down properly, possibly a whole system"; return 0
-    fi
     case "$1" in
         crypto_LUKS) echo "encrypted data, possibly a whole system" ;;
         LVM2_member) echo "LVM, possibly a whole system" ;;
@@ -41,9 +38,9 @@ _get_partition_info_for_dialog() {
         if [[ -n "${DETECTED_OSES[${pdev}]:-}" ]]; then
             desc+=" [${DETECTED_OSES[${pdev}]}]"
             DANGEROUS_PARTITIONS["${pdev}"]="${DETECTED_OSES[${pdev}]}"
-        elif [[ -n "$(_opaque_contents "${pfstype}" "${pdev}")" ]]; then
+        elif [[ -n "$(_opaque_contents "${pfstype}")" ]]; then
             # Nobody can see what is inside, and it is always formatted (void#45)
-            DANGEROUS_PARTITIONS["${pdev}"]="$(_opaque_contents "${pfstype}" "${pdev}")"
+            DANGEROUS_PARTITIONS["${pdev}"]="$(_opaque_contents "${pfstype}")"
             desc+=" [${DANGEROUS_PARTITIONS[${pdev}]}]"
         fi
 
@@ -126,8 +123,8 @@ Please use manual partitioning instead."
     done
 
     # Step 4: OS warning
-    local os_name="${DETECTED_OSES[${selected_part}]:-$(_opaque_contents "${selected_fstype}" "${selected_part}")}"
-    if [[ -n "${os_name}" ]]; then
+    if [[ -n "${DETECTED_OSES[${selected_part}]:-}" ]]; then
+        local os_name="${DETECTED_OSES[${selected_part}]}"
         dialog_yesno "WARNING: OS Detected" \
             "The partition ${selected_part} contains:\n\n\
   ${os_name}\n\n\

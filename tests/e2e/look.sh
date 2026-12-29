@@ -115,11 +115,11 @@ look() {
         ok "nor one the installer was only started from; nothing is written to it" "${before}" "$(sum "${LOOP}")"
         gone; crashed upgraded "${fs}" _upgraded; before=$(sum "${LOOP}"); detect_installed_oses >/dev/null 2>&1 || true
         ok "a system only the journal knows of: found, or erasing it takes more than a yes" yes \
-            "$([[ -n "${DETECTED_OSES[${LOOP}]:-}" || -n "$(_opaque_contents "${fs}" "${LOOP}")" ]] && echo yes || echo "no: ${UNREADABLE_PARTITIONS}")"
+            "$([[ -n "${DETECTED_OSES[${LOOP}]:-}" || -n "${UNREADABLE_PARTITIONS# }" ]] && echo yes || echo "no: ${UNREADABLE_PARTITIONS}")"
         ok "…and nothing is written" "${before}" "$(sum "${LOOP}")"
         if [[ "${fs}" == btrfs ]]; then
             gone; closed data btrfs _data; before=$(sum "${LOOP}"); detect_installed_oses >/dev/null 2>&1 || true
-            ok "a clean btrfs with data and no system: nothing to say" "[]" "[${DETECTED_OSES[${LOOP}]:-}$(_opaque_contents btrfs "${LOOP}")]"
+            ok "a clean btrfs with data and no system: nothing to say" "[]" "[${DETECTED_OSES[${LOOP}]:-}${UNREADABLE_PARTITIONS}]"
             gone; crashed sub btrfs _in_rootfs; before=$(sum "${LOOP}"); detect_installed_oses >/dev/null 2>&1 || true
             ok "a system in a subvolume nobody has a list of" "Debian of Jan" "${DETECTED_OSES[${LOOP}]:-}"
             ok "…and nothing is written" "${before}" "$(sum "${LOOP}")"

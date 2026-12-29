@@ -3,7 +3,7 @@
 #
 # "mount -o ro" replays the journal, so it writes. The commands are stubbed: mount notes
 # whether the device was protected and which options it got. What the kernel makes of
-# them is tried on real filesystems in a machine: the installer of Void, tests/e2e/guest.sh look.
+# them is tried on real filesystems in a machine: tests/e2e/look.sh.
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
@@ -29,6 +29,7 @@ assert_eq() {
 # IN_USE is a mounted device, DIRTY one whose journal the kernel would have to replay.
 LOCKED=0 IN_USE="" BLOCKDEV_FAILS="" MOUNT_FAILS="" DIRTY="" BUSY=""
 export SYSFS_ROOT="${T}/sys"
+cat > "${T}/stubs.sh" <<'STUBS'
 blockdev() {
     [[ -z "${BLOCKDEV_FAILS}" ]] || return 1
     case "$1" in --getro) echo "${LOCKED}" ;; --setro) echo 1 > "${T}/locked" ;; --setrw) echo 0 > "${T}/locked" ;; esac
@@ -51,6 +52,8 @@ umount() {
     echo "$(cat "${T}/locked")" > "${T}/locked-at-umount"
     if [[ "${d}" == "${T}"* || "${d}" == /tmp/os-detect-* || "${d}" == /tmp/esp-check-* ]]; then chmod -R u+rwx "${d}"; find "${d}" -mindepth 1 -delete; fi
 }
+STUBS
+source "${T}/stubs.sh"
 _fresh() {
     rm -rf "${T}/plain" "${T}/journal" "${T}/mounts"; mkdir -p "${T}/plain" "${T}/journal"; : > "${T}/mounts"
     echo 0 > "${T}/locked"; LOCKED=0 IN_USE="" BLOCKDEV_FAILS="" MOUNT_FAILS="" DIRTY="" BUSY=""
@@ -113,10 +116,10 @@ assert_eq "ext4, nothing found: the kernel is asked, and does not replay" "prote
 assert_eq "…it is clean: there is no system" "" "${UNREADABLE_PARTITIONS}"
 _fresh; BUSY=1; _detect_linux_on_partition /dev/x8 ext4 ""
 assert_eq "…still busy, so the kernel would not answer: unknown" " /dev/x8" "${UNREADABLE_PARTITIONS}"
+_fresh; BUSY=1; mkdir -p "${T}/look"
+assert_eq "…also when it gets busy only then" "1" "$(journal_is_empty /dev/x8 ext4 "${T}/look" && echo 0 || echo 1)"
 _fresh; mkdir -p "${T}/plain/etc"; : > "${T}/plain/etc/os-release"; _detect_linux_on_partition /dev/x9 ext4 ""
 assert_eq "os-release without a name is a system" "Unknown Linux distribution" "${DETECTED_OSES[/dev/x9]:-}"
-assert_eq "…whose name _verify_grub_config does not find in the entry of Void itself" "0" \
-    "$(grep -ci "$(awk '{ print $1 }' <<< "${DETECTED_OSES[/dev/x9]}")" <<< "menuentry 'Void GNU/Linux, with Linux 6.12' { linux /boot/vmlinuz }" || true)"
 _fresh; DIRTY=1; _detect_linux_on_partition /dev/x5 xfs ""
 assert_eq "not found, but the journal knows more" " /dev/x5" "${UNREADABLE_PARTITIONS}"
 _fresh; MOUNT_FAILS=1; _detect_linux_on_partition /dev/x6 ext4 ""; _detect_ntfs_on_partition /dev/x7
@@ -135,6 +138,11 @@ for _sub in @ root @rootfs "my system" systems/arch .hidden; do
 done
 _fresh; _system @rootfs Somebody
 assert_eq "mounted by default is another subvolume, without a system" "[Somebody]" "$(mkdir -p "${T}/empty-dir"; ONLY_TOP="${T}/empty-dir" _scan)"
+_fresh; mkdir -p "${T}/plain/@/etc" "${T}/plain/@nix/store/abc-etc/etc" "${T}/plain/store/def-etc/etc"; : > "${T}/plain/@/etc/NIXOS"
+ln -s /etc/static/os-release "${T}/plain/@/etc/os-release"; echo 'PRETTY_NAME="Not a system"' | tee "${T}/plain/@nix/store/abc-etc/etc/os-release" > "${T}/plain/store/def-etc/etc/os-release"
+assert_eq "NixOS by its name, and nothing out of its store" "[NixOS]" "$(_scan)"
+_fresh; _system @ "Debian GNU/Linux 12"; _system old "Debian"
+assert_eq "a name that is the beginning of another is a name" "[Debian GNU/Linux 12 (also Debian)]" "$(_scan)"
 _fresh; _system a-backup "Debian of 2019"; _system root "Fedora"; _system zz "Fedora"
 assert_eq "the usual place first, an old copy after it, and each name once" "[Fedora (also Debian of 2019)]" "$(_scan)"
 # openSUSE starts from a snapshot far below the top level, only the first look sees it
@@ -173,22 +181,24 @@ _fresh; mkdir -p "${T}/plain/@/etc"; ln -s /etc/static/os-release "${T}/plain/@/
 assert_eq "a link that leads nowhere from here (NixOS)" "[Unknown Linux distribution]" "$(_scan)"
 if [[ $(id -u) -ne 0 ]]; then    # root reads everything
     _fresh; mkdir -p "${T}/plain/@rootfs/etc" "${T}/plain/@home"
-    assert_eq "a subvolume nobody can read: may be a system" "[] ${T}/btrfs.img" "$(DAMAGED=@rootfs _scan)"
-    assert_eq "…nor its etc: the same" "[] ${T}/btrfs.img" "$(DAMAGED=@rootfs/etc _scan)"
+    assert_eq "a subvolume nobody can read: may be a system" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(DAMAGED=@rootfs _scan)"
+    assert_eq "…nor its etc: the same" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(DAMAGED=@rootfs/etc _scan)"
     assert_eq "…nothing damaged: nothing to say" "[]" "$(_scan)"
 fi
-_fresh; MOUNT_FAILS=1; assert_eq "one that cannot be mounted at all: named once" "[] ${T}/btrfs.img" "$(_scan)"
+_fresh; MOUNT_FAILS=1; assert_eq "one that cannot be mounted at all: named once" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(_scan)"
 printf '\001' | dd of="${T}/btrfs.img" bs=1 seek=$(( 65536 + 96 )) conv=notrunc status=none
 _fresh; IN_USE="${T}/btrfs.img"; assert_eq "in use by the live system: a log is nothing unusual" "[]" "$(_scan)"
 _fresh; IN_USE="${T}/btrfs.img" IN_USE_HOW="ro,rescue=nologreplay"
-assert_eq "…unless it is mounted without the log" "[] ${T}/btrfs.img" "$(_scan)"; unset IN_USE_HOW
+assert_eq "the second disk of one in use: nobody knows how it is mounted" "1" "$( mkdir -p "${T}/sys/fs/btrfs/u/devices"; touch "${T}/sys/fs/btrfs/u/devices/x2"; _journal_replayed /dev/x2 && echo 0 || echo 1 )"
+assert_eq "…unless it is mounted without the log" "[Unreadable filesystem — contents unknown] ${T}/btrfs.img" "$(_scan)"; unset IN_USE_HOW
 unset -f lsblk; eval "$(declare -f _detect_esp | sed '1s/_detect_esp/detect_esp/')"
 # detect_installed_oses has started a new list
 UNREADABLE_PARTITIONS=" /dev/x6 /dev/x7"
-source "${SCRIPT_DIR}/tui/disk_select.sh"
-assert_eq "…so erasing them takes more than a yes" "ext4 that was not shut down properly, possibly a whole system" "$(_opaque_contents ext4 /dev/x6)"
-assert_eq "one next to it does not" "" "$(_opaque_contents ext4 /dev/x66)"
-DETECTED_OSES[/dev/x6]="Debian"; assert_eq "nor one whose system is known after all" "" "$(_opaque_contents ext4 /dev/x6)"; unset 'DETECTED_OSES[/dev/x6]'
+# It counts as a system, like a container: dual-boot is offered, erasing it takes ERASE
+lsblk() { echo "/dev/x6 ext4"; }; detect_bitlocker() { :; }; eval "$(declare -f detect_esp | sed '1s/detect_esp/_detect_esp/')"; detect_esp() { :; }
+_fresh; MOUNT_FAILS=1; LINUX_DETECTED=0; detect_installed_oses >/dev/null 2>&1
+assert_eq "the only other system is unreadable: there is one" "1 Unreadable filesystem — contents unknown yes" "${LINUX_DETECTED} ${DETECTED_OSES[/dev/x6]:-} $([[ "${DETECTED_OSES_SERIALIZED:-}" == */dev/x6=* ]] && echo yes)"
+unset -f lsblk; eval "$(declare -f _detect_esp | sed '1s/_detect_esp/detect_esp/')"
 _fresh; mkdir -p "${T}/plain/Windows/System32"; _detect_ntfs_on_partition /dev/x3
 assert_eq "Windows, which may be hibernated" "protected -o ro /dev/x3 Windows (system)" "$(_mounts) ${DETECTED_OSES[/dev/x3]:-}"
 lsblk() { echo "/dev/x4 c12a7328-f81f-11d2-ba4b-00a0c93ec93b"; }
@@ -228,7 +238,8 @@ echo "=== The checkpoints are put in their place, where --resume sees them witho
 fsfreeze() { echo "$1 ${2/#${MOUNTPOINT}/TARGET}" >> "${T}/freeze"; [[ "$1" != -f || -z "${NO_FREEZE:-}" ]]; }
 sync() { echo "sync" >> "${T}/freeze"; }
 mountpoint() { [[ "${NOT_MOUNTED:-}" != 1 ]]; }
-_settle() { : > "${T}/freeze"; ( DRY_RUN=0; FILESYSTEM="$1"; eval "${2:-}"; checkpoint_settle ) >/dev/null 2>&1; paste -sd'|' - < "${T}/freeze"; }
+# The filesystem that is mounted counts, not the one in the config
+_settle() { : > "${T}/freeze"; ( DRY_RUN=0; FILESYSTEM=ext4; eval "findmnt() { echo $1; }"; eval "${2:-}"; checkpoint_settle ) >/dev/null 2>&1; paste -sd'|' - < "${T}/freeze"; }
 assert_eq "xfs" "sync|-f TARGET|-u TARGET" "$(_settle xfs)"
 assert_eq "ext4" "sync" "$(_settle ext4)"
 assert_eq "btrfs" "sync" "$(_settle btrfs)"
