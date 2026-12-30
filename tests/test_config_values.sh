@@ -58,6 +58,9 @@ for _line in "HOSTNAME=\"\$(touch ${RAN})\"" "HOSTNAME=\`touch ${RAN}\`" "HOSTNA
 done
 assert_eq "an unknown name is skipped, not run" "0 quiet before pl" "$(_loads "NOBODY=\$(touch ${RAN})")"
 
+printf '%s\n' "HOSTNAME='two" "lines'" > "${F}"
+assert_eq "a value over two lines: told to put it on one" "1" "$( ( config_load "${F}" 2>&1 || true ) | grep -c 'Line 1 .*HOSTNAME.* on one line' || true)"
+
 echo "=== Text that would become a command later on ==="
 for _line in "SWAP_SIZE_MIB='a[\$(touch ${RAN})]'" "SWAP_SIZE_MIB='08'" "KEYMAP='\$(touch ${RAN})'" "TIMEZONE='\`touch ${RAN}\`'" \
              "USERNAME='x;touch ${RAN}'" "USERNAME='x -o'" "USERNAME='-d'" "ROOT_PARTITION='/dev/sda1 -o bind /etc'" "ESP_PARTITION='-t'" "USER_GROUPS='wheel;touch ${RAN}'" "EXTRA_PACKAGES='vim & touch ${RAN}'" \
@@ -166,6 +169,28 @@ printf '%s\n' "#!/usr/bin/env bash" "# a comment" "" "TARGET_DISK='/dev/sda'" "O
 assert_eq "one that config_save has written is fine" "yes" "$(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
 echo "USERNAME='x;y'" >> "${F}"
 assert_eq "a value that does not fit" "text, not safe" "$(_is_plain_config "${F}" && echo text), $(config_is_safe "${F}" 2>/dev/null && echo safe || echo "not safe")"
+
+echo "=== A preset that could not be written is not reported as saved ==="
+source "${TUI_DIR}/preset_save.sh"
+mkdir -p "${T}/a directory"
+# _save <paths, as they are typed> — the answer of the screen and the titles of its windows
+_save() {
+    (
+        printf '%s\n' "$@" > "${T}/typed"; : > "${T}/windows"
+        dialog_yesno() { return 0; }; dialog_msgbox() { echo "$1" >> "${T}/windows"; }
+        dialog_inputbox() {      # nothing left to type: Esc
+            local typed; typed=$(head -1 "${T}/typed")
+            tail -n +2 "${T}/typed" > "${T}/rest"; mv -f "${T}/rest" "${T}/typed"
+            if [[ -z "${typed}" ]]; then return 1; fi
+            echo "${typed}"
+        }
+        rc=0; screen_preset_save >/dev/null 2>&1 || rc=$?
+        echo "${rc} $(tr '\n' '|' < "${T}/windows")"
+    )
+}
+assert_eq "a directory: said so, and asked for the path again" "${TUI_NEXT} Not Saved|Saved|" "$(_save "${T}/a directory" "${T}/my \"preset\" it's żółć.conf")"
+assert_eq "…and the second path is where it is" "yes" "$([[ -s "${T}/my \"preset\" it's żółć.conf" ]] && echo yes || echo no)"
+assert_eq "a path under a file, then Esc" "${TUI_BACK} Not Saved|" "$(_save "${F}/x.conf")"
 
 echo ""
 echo "Passed: ${PASS}"

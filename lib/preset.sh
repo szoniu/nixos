@@ -14,7 +14,8 @@ readonly -a PRESET_HW_VARS=(
 
 preset_export() {
     local file="$1"
-    mkdir -p "$(dirname "${file}")"
+    mkdir -p "$(dirname "${file}")" || return 1
+    if [[ -d "${file}" ]]; then eerror "${file} is a directory"; return 1; fi
     {
         echo "#!/usr/bin/env bash"
         echo "# NixOS TUI Installer Preset"
@@ -31,9 +32,9 @@ preset_export() {
             local is_hw=0
             local hw2; for hw2 in "${PRESET_HW_VARS[@]}"; do [[ "${var}" == "${hw2}" ]] && { is_hw=1; break; }; done
             [[ ${is_hw} -eq 1 ]] && continue
-            [[ -n "${!var+x}" ]] && echo "${var}=${!var@Q}"
+            if [[ -n "${!var+x}" ]]; then echo "${var}=${!var@Q}"; fi
         done
-    } > "${file}"
+    } > "${file}" || return 1
     einfo "Preset exported to ${file}"
 }
 
