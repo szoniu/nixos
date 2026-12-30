@@ -37,6 +37,48 @@ run_nixos_generate_config() {
     fi
 }
 
+# _repair_interrupted_store — Make good what a cut-off nixos-install has left behind
+#
+# A path counts as valid as soon as the database of the store says so, and nobody waits
+# for its files to reach the disk. After a power cut they can be empty, the list of kernel
+# modules among them. nixos-install does not look into a valid path: it ends with success,
+# and the system does not start, or a program is missing in it.
+_repair_interrupted_store() {
+    # Mounted, and with a name: without one this would be the store of the live system
+    [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT:?}" && [[ -e "${MOUNTPOINT}/nix/var/nix/db/db.sqlite" ]] || return 0
+    einfo "Checking what the interrupted nixos-install has left (this reads all of it)..."
+    local repaired=1
+    nix-store --store "${MOUNTPOINT}" --verify --check-contents --repair >> "${LOG_FILE}" 2>&1 || repaired=0
+    _drop_damaged_kernels
+    [[ ${repaired} -eq 0 ]] || return 0
+    # Something made here, which no server has. In an unfinished system there is nothing in
+    # /nix that nixos-install would not put there again.
+    ewarn "Not everything could be repaired, so all of it is downloaded again"
+    chmod -R u+w "${MOUNTPOINT:?}/nix" 2>/dev/null || true
+    find "${MOUNTPOINT:?}/nix" -mindepth 1 -delete 2>/dev/null || true
+    [[ -z "$(ls -A "${MOUNTPOINT}/nix/store" 2>/dev/null)" ]] || die "${MOUNTPOINT}/nix cannot be emptied. Nothing else was changed. To install again, run ./install.sh"
+}
+
+# _drop_damaged_kernels — Kernels on the ESP that are not what is in the store
+#
+# The script that installs GRUB copies a kernel only when there is no file by that name, and
+# it does not wait for the disk either. A file whose original is not in our store belongs
+# to another NixOS on the same ESP.
+_drop_damaged_kernels() {
+    local file name dir rest
+    for file in "${MOUNTPOINT}"/boot/kernels/*; do
+        [[ -f "${file}" ]] || continue
+        name="${file##*/}"
+        for dir in "${MOUNTPOINT}/nix/store/${name%%-*}"-*; do
+            rest="${name#"${dir##*/}"-}"
+            if [[ -d "${dir}" && "${rest}" != "${name}" && -f "${dir}/${rest}" ]] && ! cmp -s "${file}" "${dir}/${rest}"; then
+                ewarn "Damaged by the interruption: /boot/kernels/${name}"
+                rm -f "${file}"
+            fi
+        done
+    done
+}
+
 # run_nixos_install — Execute nixos-install
 run_nixos_install() {
     einfo "Running nixos-install..."
@@ -46,6 +88,7 @@ run_nixos_install() {
         return 0
     fi
 
+    _repair_interrupted_store
     try "Installing NixOS" nixos-install --root "${MOUNTPOINT}" --no-root-passwd
 
     einfo "nixos-install completed"
