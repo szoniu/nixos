@@ -46,7 +46,7 @@ preset_import() {
         [[ -n "${!hw+x}" ]] && saved_hw["${hw}"]="${!hw}"
     done
 
-    config_load "${file}"
+    config_load "${file}" || return 1
 
     for hw in "${PRESET_HW_VARS[@]}"; do
         if [[ -n "${saved_hw[${hw}]+x}" ]]; then
