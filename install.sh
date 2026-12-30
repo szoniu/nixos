@@ -45,9 +45,6 @@ source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/summary.sh"
 source "${TUI_DIR}/progress.sh"
 
-# --- Save original PATH for restoration on exit ---
-_ORIG_PATH="${PATH}"
-
 # --- Cleanup trap ---
 cleanup() {
     local rc=$?
@@ -55,6 +52,7 @@ cleanup() {
         exec 2>&4; exec 4>&-
     fi
     restore_terminal
+    remove_bundled_gum || true
     dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
     if [[ ${rc} -ne 0 ]]; then
         eerror "Installer exited with code ${rc}"
@@ -71,8 +69,6 @@ cleanup() {
     release_all_untouched || true
     if [[ -n "${_DRY_DIR:-}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_RESUME_DIR:-}" ]]; then rm -rf "${_RESUME_DIR}"; fi
-    # Restore original PATH (installer may have prepended gum cache dir)
-    export PATH="${_ORIG_PATH}"
     return ${rc}
 }
 trap cleanup EXIT

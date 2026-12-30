@@ -25,7 +25,6 @@ MAPPER_DIR="/dev/mapper"
 
 # Gum backend
 : "${GUM_VERSION:=0.17.0}"
-: "${GUM_CACHE_DIR:=/tmp/nixos-installer-gum}"
 
 # NixOS channels
 # Update this when a new NixOS stable release is available
