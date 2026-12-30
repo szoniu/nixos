@@ -64,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_preflight, test_shrink, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
@@ -125,6 +125,8 @@ Ten moduł generuje `configuration.nix` z wyborów TUI. Składa się z:
 
 Third TUI backend alongside `dialog` and `whiptail`. Static binary bundled as `data/gum.tar.gz` (gum v0.17.0, ~4.5 MB). Zero network dependencies.
 
+- `_extract_bundled_gum()` extracts to a new `mktemp -d` directory of this run, `remove_bundled_gum` deletes it on exit. Never a fixed path under `/tmp`: root would run what another user put there (void#47)
+- It is called by the shell function `gum()`, `PATH` stays as it was: anybody can read the name of the directory, and in the chroot or once it is deleted that name is free, so a directory made under it would come first for every command
 - Detection priority: gum > dialog > whiptail. Opt-out: `GUM_BACKEND=0`
 - Desc→tag mapping via parallel arrays (gum 0.17.0 `--label-delimiter` is broken)
 - Phantom ESC detection: `EPOCHREALTIME` with 150ms threshold, 3 retries then text fallback
@@ -253,6 +255,7 @@ bash tests/test_interrupted_store.sh # Magazyn Nix, jądra na EFI i kopie hashy 
 bash tests/test_untouched.sh       # Zaglądanie na cudze partycje niczego nie zapisuje
 bash tests/e2e/look.sh             # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs i ntfs po zaglądaniu
 bash tests/test_gum_keys.sh        # Enter przed narysowaniem okna gum, stan terminala po wyjściu
+bash tests/test_bundled_gum.sh     # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, PATH bez zmian, sprzątanie
 bash tests/test_preflight.sh       # Czego instalator wymaga od nośnika, sieć bez pinga
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
@@ -276,7 +279,7 @@ bash tests/test_preset_wizard.sh   # Kreator po presecie: przeskok, droga wstecz
 - **Checkpointy na dysku docelowym**: Po zamontowaniu dysku checkpointy migrują z `/tmp` na `${MOUNTPOINT}/tmp/nixos-installer-checkpoints/`. Reformatowanie dysku kasuje checkpointy. `checkpoint_validate()` weryfikuje artefakty.
 - **`cleanup_target_disk()`**: Odmontowuje partycje i swap przed `sfdisk`. Bez tego `sfdisk` odmawia zapisu na dysk w użyciu.
 - **POSIX grep (no PCRE)**: NixOS Live may not have `grep -P`. All `grep -oP` replaced with `sed` POSIX equivalents (e.g. `sed -n 's/.*\[\([0-9a-fA-F]\{4\}:[0-9a-fA-F]\{4\}\)\].*/\1/p'`).
-- **gum TUI backend**: `data/gum.tar.gz` extracted to `/tmp/nixos-installer-gum/`. Opt-out: `GUM_BACKEND=0`. Priority: gum > dialog > whiptail.
+- **gum TUI backend**: `data/gum.tar.gz` extracted by `_extract_bundled_gum()` to a new directory of every run. Opt-out: `GUM_BACKEND=0`. Priority: gum > dialog > whiptail.
 
 ## Powiązane projekty
 
