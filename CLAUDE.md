@@ -247,6 +247,7 @@ bash tests/test_resume.sh          # Wznowienie: skan, LUKS, cudze i ukończone 
 bash tests/test_progress.sh        # Kiedy dysk wolno partycjonować, a kiedy nigdy
 bash tests/test_resume_flow.sh     # --resume od wiersza poleceń po kreator, dane wznowienia na dysku
 bash tests/test_luks_container.sh  # Czyj jest kontener: stary nagłówek, zajęta nazwa cryptroot
+bash tests/test_interrupted_store.sh # Magazyn Nix, jądra na EFI i kopie hashy po odcięciu prądu
 bash tests/test_untouched.sh       # Zaglądanie na cudze partycje niczego nie zapisuje
 bash tests/e2e/look.sh             # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs i ntfs po zaglądaniu
 bash tests/test_gum_keys.sh        # Enter przed narysowaniem okna gum, stan terminala po wyjściu
