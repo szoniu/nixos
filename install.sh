@@ -275,6 +275,8 @@ main() {
             # First, because an encrypted disk needs its passphrase
             init_dialog
             try_resume_from_disk || resume_rc=$?
+            local not_looked_into=""
+            if [[ -n "${RESUME_UNREADABLE}" ]]; then not_looked_into="\n\nNot looked into, cannot be mounted: ${RESUME_UNREADABLE}"; fi
 
             case ${resume_rc} in
                 0)
@@ -285,7 +287,7 @@ main() {
                         if checkpoint_reached "${cp_name}"; then completed_list+="  - ${cp_name}\n"; fi
                     done
                     dialog_msgbox "Resume: Data Recovered" \
-                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nEFI:  ${ESP_PARTITION:-?}\nHost: ${HOSTNAME:-?}\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..." || true
+                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nEFI:  ${ESP_PARTITION:-?}\nHost: ${HOSTNAME:-?}${not_looked_into}\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..." || true
                     screen_progress
                     run_post_install
                     ;;
@@ -293,12 +295,15 @@ main() {
                     local infer_rc=0
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
                     if [[ ${infer_rc} -eq 0 ]]; then
+                        SWAP_TYPE="${SWAP_TYPE:-zram}"   # not known: what the wizard offers first
+                        export SWAP_TYPE
                         _adopt_found_installation
                         local inferred_summary=""
                         inferred_summary+="Partition: ${ROOT_PARTITION:-?}\n"
                         inferred_summary+="Disk: ${TARGET_DISK:-?}\n"
                         inferred_summary+="Filesystem: ${FILESYSTEM:-?}\n"
                         inferred_summary+="ESP: ${ESP_PARTITION:-?}\n"
+                        inferred_summary+="Swap: ${SWAP_TYPE}\n"
                         [[ -n "${HOSTNAME:-}" ]] && inferred_summary+="Hostname: ${HOSTNAME}\n"
                         [[ -n "${TIMEZONE:-}" ]] && inferred_summary+="Timezone: ${TIMEZONE}\n"
                         local completed_list="" cp_name
@@ -306,12 +311,12 @@ main() {
                             if checkpoint_reached "${cp_name}"; then completed_list+="  - ${cp_name}\n"; fi
                         done
                         dialog_msgbox "Resume: Config Inferred" \
-                            "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..." || true
+                            "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).${not_looked_into}\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..." || true
                         screen_progress
                         run_post_install
                     else
                         dialog_msgbox "Resume: Partial Recovery" \
-                            "Found checkpoints but could not fully infer configuration.\nPlease complete the wizard." || true
+                            "Found checkpoints but could not fully infer configuration.\nPlease complete the wizard.${not_looked_into}" || true
                         run_configuration_wizard
                         screen_progress
                         run_post_install
@@ -320,10 +325,10 @@ main() {
                 2)
                     # Not a reason to offer a new installation: --resume never gets
                     # to partitioning, whatever it finds
-                    die "No interrupted installation was found on any connected disk. Nothing was changed. To install, run ./install.sh"
+                    die "No interrupted installation was found on any connected disk. ${RESUME_CHANGED:-Nothing was changed.} To install, run ./install.sh"
                     ;;
                 3)
-                    die "${RESUME_PROBLEM} Nothing was changed. To install from scratch, run ./install.sh"
+                    die "${RESUME_PROBLEM} ${RESUME_CHANGED:-Nothing was changed.} To install from scratch, run ./install.sh"
                     ;;
             esac
             ;;

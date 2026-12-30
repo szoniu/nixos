@@ -197,7 +197,7 @@ assert_eq "ext4 nie dostaje układu btrfs" "unset" "$(_from_preset "FILESYSTEM='
 
 BTRFS_SUBVOLUMES="@:/:@home:/home"
 assert_eq "układ @/@home: utworzony i zamontowany" \
-    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
+    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
 układ=[@:/:@home:/home]" "$(_btrfs_mounts 0)"
 
 # Zmienna nieustawiona znaczy to samo co w config_load i fstab: układ domyślny.
@@ -211,10 +211,10 @@ subvol=@," "$(_unset_mount)"
 
 BTRFS_SUBVOLUMES=""
 assert_eq "pusty układ: root bez subvol=, nic nie powstaje" \
-    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[]" "$(_btrfs_mounts 0)"
 assert_eq "pusty układ, ale @ przygotował użytkownik: montowane @ i zapisane w układzie" \
-    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[@:/]" "$(_btrfs_mounts 1)"
 
 # Podsumowanie mówiło "yes" niezależnie od układu.
@@ -368,6 +368,21 @@ PICK
 else
     echo "  SKIP: gum wymaga Linux x86_64 i polecenia script"
 fi
+
+echo "=== Esc to nie odpowiedź ==="
+# _esc <ekran> <tytuł pytania> — Esc (albo NO=1: nie) na to pytanie, tak na każde inne; kod w SCREEN_RC
+_esc() {
+    source "${SCRIPT_DIR}/tui/$1.sh"
+    local title="$2"
+    dialog_radiolist() { echo ext4; }; dialog_inputbox() { echo "$3"; }; dialog_msgbox() { :; }; einfo() { :; }
+    dialog_yesno() { [[ "$1" == "${title}" ]] || return 0; [[ -n "${NO:-}" ]] && return 1; return 128; }
+    PARTITION_SCHEME=auto FILESYSTEM=ext4 SCREEN_RC=0; "screen_$1" >/dev/null 2>&1 || SCREEN_RC=$?
+}
+assert_eq "Esc przy szyfrowaniu wraca, a nie wyłącza go" "1 stare" "$(ENCRYPTION=stare; _esc filesystem_select "Disk Encryption"; echo "${SCREEN_RC} ${ENCRYPTION}")"
+assert_eq "…odpowiedź nie nadal wyłącza" "0 none" "$(NO=1 _esc filesystem_select "Disk Encryption"; echo "${SCREEN_RC} ${ENCRYPTION}")"
+assert_eq "…a tak włącza" "0 luks" "$(_esc filesystem_select "żadne"; echo "${SCREEN_RC} ${ENCRYPTION}")"
+assert_eq "odpowiedź to kod wyjścia: okno rysuje na stdout, więc \$(dialog_yesno ... && echo yes) nigdy nie dało yes (void#37)" "" \
+    "$(grep -rn '$(dialog_yesno' "${SCRIPT_DIR}/tui" | grep -v ':[0-9]*: *#' || true)"
 
 echo ""
 echo "=== Results ==="

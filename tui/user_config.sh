@@ -3,9 +3,11 @@ source "${LIB_DIR}/protection.sh"
 
 screen_user_config() {
     # Root password
+    local answer=0
     dialog_yesno "Root Password" \
-        "Set a root password?\n\n(You will be prompted during installation.\nThe default NixOS root has no password.)" \
-        && ROOT_PASSWORD_SET="yes" || ROOT_PASSWORD_SET="no"
+        "Set a root password?\n\n(You will be prompted during installation.\nThe default NixOS root has no password.)" || answer=$?
+    if [[ ${answer} -gt 1 ]]; then return "${TUI_BACK}"; fi
+    if [[ ${answer} -eq 0 ]]; then ROOT_PASSWORD_SET="yes"; else ROOT_PASSWORD_SET="no"; fi
     export ROOT_PASSWORD_SET
 
     # Regular user
@@ -22,7 +24,10 @@ screen_user_config() {
     USER_GROUPS="${groups}"; export USER_GROUPS
 
     # SSH
-    dialog_yesno "SSH Server" "Enable SSH server?" && ENABLE_SSH="yes" || ENABLE_SSH="no"
+    answer=0
+    dialog_yesno "SSH Server" "Enable SSH server?" || answer=$?
+    if [[ ${answer} -gt 1 ]]; then return "${TUI_BACK}"; fi
+    if [[ ${answer} -eq 0 ]]; then ENABLE_SSH="yes"; else ENABLE_SSH="no"; fi
     export ENABLE_SSH
 
     einfo "User: ${USERNAME}, SSH: ${ENABLE_SSH}"
