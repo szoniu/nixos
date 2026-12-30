@@ -39,6 +39,11 @@ assert_eq "a new installation has nothing to check" "nixos-install, store: 0" "$
 _fresh
 assert_eq "nothing is mounted there: the store of the live system is not ours" "nixos-install, store: 1" "$(NOT_MOUNTED=1 _install false)"
 
+echo "=== Copies of the password hashes ==="
+_fresh; mkdir -p "${M}/etc"; touch "${M}"/etc/{shadow.ciomTZntL,.tempAbC12,shadow+,passwd.lock,passwd.812,passwd,passwd-,shadow,.temp,.updated}
+ROOT_PASSWORD_SET=no USERNAME="" set_nixos_passwords >/dev/null 2>&1
+assert_eq "of an interrupted passwd or activation: gone, nothing else is" ".temp .updated passwd passwd- shadow" "$(ls -A "${M}/etc" | LC_ALL=C sort | paste -sd' ' -)"
+
 echo "=== Kernels on the ESP ==="
 # GRUB of NixOS copies a kernel only when there is no file by that name
 _kernels() { find "${M}/boot/kernels" -type f -printf '%f\n' | cut -c1-2,33- | sort | paste -sd' ' -; }

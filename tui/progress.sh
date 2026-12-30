@@ -393,7 +393,6 @@ _execute_phase() {
     esac
 
     checkpoint_set "${phase_name}"
-    if [[ "${phase_name}" == "disks" ]]; then checkpoint_settle; fi
     # Only now: `finalize` says that this system is finished. The config carries hashes.
     if [[ "${phase_name}" == "finalize" ]]; then remove_config_copies "${MOUNTPOINT}"; fi
 }

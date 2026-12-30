@@ -94,6 +94,21 @@ run_nixos_install() {
     einfo "nixos-install completed"
 }
 
+# _drop_account_leftovers — What a power cut leaves behind passwd and the activation
+#
+# They write a new /etc/shadow next to the old one and rename it: shadow.cioXXXXXX (passwd)
+# and .tempXXXXX (NixOS). Cut in between, the finished system would keep a copy with
+# password hashes for good. With a lock passwd refuses to work.
+_drop_account_leftovers() {
+    local file left
+    for file in passwd shadow group gshadow subuid subgid; do
+        for left in "${MOUNTPOINT}/etc/${file}".cio?????? "${MOUNTPOINT}/etc/${file}+" "${MOUNTPOINT}/etc/${file}".[0-9]* "${MOUNTPOINT}/etc/${file}.lock"; do
+            if [[ -e "${left}" || -L "${left}" ]]; then rm -f "${left}"; fi
+        done
+    done
+    rm -f "${MOUNTPOINT}"/etc/.temp?????
+}
+
 # set_nixos_passwords — Set passwords after install
 set_nixos_passwords() {
     einfo "Setting user passwords..."
@@ -102,6 +117,8 @@ set_nixos_passwords() {
         einfo "[DRY-RUN] Would set passwords"
         return 0
     fi
+
+    _drop_account_leftovers
 
     # nixos-enter modifies PATH (chroot environment). Save and restore
     # to prevent host commands (date, ls) from disappearing after exit.
