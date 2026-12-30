@@ -564,6 +564,8 @@ _infer_encryption() {
     fi
 }
 
+# _infer_partition_scheme — Determine if auto or dual-boot
+# By the disk of the ESP. Another system on the same disk: scheme_from_neighbours.
 _infer_partition_scheme() {
     local esp_disk="" root_disk=""
     [[ -n "${ESP_PARTITION:-}" ]] && esp_disk=$(_partition_to_disk "${ESP_PARTITION}")
