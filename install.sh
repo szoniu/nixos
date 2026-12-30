@@ -52,7 +52,7 @@ cleanup() {
         exec 2>&4; exec 4>&-
     fi
     restore_terminal
-    remove_bundled_gum
+    remove_bundled_gum || true
     dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
     if [[ ${rc} -ne 0 ]]; then
         eerror "Installer exited with code ${rc}"
