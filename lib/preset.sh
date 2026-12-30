@@ -16,6 +16,11 @@ preset_export() {
     local file="$1"
     mkdir -p "$(dirname "${file}")" || return 1
     if [[ -d "${file}" ]]; then eerror "${file} is a directory"; return 1; fi
+    # A new file first: when it cannot be written whole, the old one stays as it was
+    # Readable for everybody (mktemp makes it 0600): there are no hashes in it, and on the
+    # live system it is copied off by the user nixos, root cannot log in over SSH
+    local new
+    new=$(mktemp "${file}.XXXXXX") || return 1
     {
         echo "#!/usr/bin/env bash"
         echo "# NixOS TUI Installer Preset"
@@ -34,7 +39,10 @@ preset_export() {
             [[ ${is_hw} -eq 1 ]] && continue
             if [[ -n "${!var+x}" ]]; then echo "${var}=${!var@Q}"; fi
         done
-    } > "${file}" || return 1
+        # Written last: on a full disk this line fails, and with it the whole block. The
+        # loop alone ends well when the last variable of the list is not set.
+        echo "# --- End ---"
+    } > "${new}" && chmod 644 "${new}" && mv -f "${new}" "${file}" || { rm -f "${new}"; return 1; }
     einfo "Preset exported to ${file}"
 }
 

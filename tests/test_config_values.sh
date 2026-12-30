@@ -191,6 +191,13 @@ _save() {
 assert_eq "a directory: said so, and asked for the path again" "${TUI_NEXT} Not Saved|Saved|" "$(_save "${T}/a directory" "${T}/my \"preset\" it's żółć.conf")"
 assert_eq "…and the second path is where it is" "yes" "$([[ -s "${T}/my \"preset\" it's żółć.conf" ]] && echo yes || echo no)"
 assert_eq "a path under a file, then Esc" "${TUI_BACK} Not Saved|" "$(_save "${F}/x.conf")"
+assert_eq "whoever is logged in over SSH can copy it: there are no hashes in it" "-rw-r--r--" "$(command ls -l "${T}/my \"preset\" it's żółć.conf" | cut -c1-10)"
+# No room for the whole file: the last variable of the list is not set, so nothing after
+# the failed write fails. ulimit -f stands in for the full disk.
+echo "old" > "${T}/full.conf"
+assert_eq "a disk that gets full in the middle" "${TUI_BACK} Not Saved|" \
+    "$( trap '' XFSZ; EXTRA_PACKAGES=$(printf 'package-%s ' {1..400}); unset "${CONFIG_VARS[-1]}"; ulimit -f 1; _save "${T}/full.conf" )"
+assert_eq "…and the preset that was there is still whole, with nothing left beside it" "old 1" "$(cat "${T}/full.conf") $(find "${T}" -maxdepth 1 -name 'full.conf*' | wc -l | tr -d ' ')"
 
 echo ""
 echo "Passed: ${PASS}"
