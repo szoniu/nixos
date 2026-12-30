@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
 source "${LIB_DIR}/protection.sh"
 
+# The database of timezones: NixOS has it in /etc, other systems in /usr/share
+ZONEINFO_DIRS=(/etc/zoneinfo /usr/share/zoneinfo)
+
+# _known_timezone <name> — Is it in the database?
+_known_timezone() {
+    local dir any=0
+    if [[ ! "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then return 1; fi
+    for dir in "${ZONEINFO_DIRS[@]}"; do
+        if [[ -f "${dir}/$1" ]]; then return 0; fi
+        if [[ -d "${dir}" ]]; then any=1; fi
+    done
+    [[ ${any} -eq 0 ]]     # no database here: nobody can tell, so what was typed counts
+}
+
 screen_locale_config() {
     local tz
     tz=$(dialog_inputbox "Timezone" "Enter timezone (e.g., Europe/Warsaw):" "${TIMEZONE:-Europe/Warsaw}") || return "${TUI_BACK}"
-    if [[ ! -f "/usr/share/zoneinfo/${tz}" ]]; then
-        dialog_msgbox "Warning" "Timezone '${tz}' not found in /usr/share/zoneinfo.\nFalling back to UTC."
+    if ! _known_timezone "${tz}"; then
+        dialog_msgbox "Warning" "There is no timezone '${tz}'.\nFalling back to UTC."
         tz="UTC"
     fi
     TIMEZONE="${tz}"; export TIMEZONE

@@ -64,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_timezone, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
@@ -259,6 +259,7 @@ bash tests/test_bundled_gum.sh     # Skąd jest uruchamiany gum: nowy katalog w 
 bash tests/test_preflight.sh       # Czego instalator wymaga od nośnika, sieć bez pinga
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
+bash tests/test_timezone.sh        # Strefa z kreatora: baza w /etc/zoneinfo, nie w /usr/share
 bash tests/test_dualboot_partition.sh # Dual-boot: formatowana tylko partycja utworzona przez sfdisk
 bash tests/test_preset_wizard.sh   # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk
 ```
