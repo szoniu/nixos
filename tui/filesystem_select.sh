@@ -30,11 +30,12 @@ screen_filesystem_select() {
     fi
 
     # Encryption
-    local encrypt
+    local answer=0
     dialog_yesno "Disk Encryption" \
-        "Enable LUKS2 full-disk encryption?\n\nYou will need to enter a passphrase at every boot." \
-        && encrypt="luks" || encrypt="none"
-    ENCRYPTION="${encrypt}"
+        "Enable LUKS2 full-disk encryption?\n\nYou will need to enter a passphrase at every boot." || answer=$?
+    # Esc goes back. It used to mean "do not encrypt".
+    if [[ ${answer} -gt 1 ]]; then return "${TUI_BACK}"; fi
+    if [[ ${answer} -eq 0 ]]; then ENCRYPTION="luks"; else ENCRYPTION="none"; fi
     export ENCRYPTION
 
     einfo "Filesystem: ${FILESYSTEM}, Encryption: ${ENCRYPTION}"

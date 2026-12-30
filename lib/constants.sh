@@ -14,6 +14,8 @@ readonly INSTALLER_NAME="NixOS TUI Installer"
 # The copy on the disk being installed, for --resume. A fixed name: with
 # `--config my.conf` it was saved as my.conf and --resume never found it.
 : "${CONFIG_ON_TARGET:=/tmp/nixos-installer.conf}"
+# …and a mark: /nix was empty when this installation began to fill it
+: "${NEW_STORE_ON_TARGET:=/tmp/nixos-installer.new-store}"
 # Name of the encrypted root. Fixed: the installed system is configured with it.
 LUKS_NAME="cryptroot"
 # Where to look whether a name is taken. Tests use a directory of their own: the

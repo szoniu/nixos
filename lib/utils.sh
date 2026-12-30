@@ -279,12 +279,13 @@ checkpoint_set() {
 checkpoint_settle() {
     [[ "${DRY_RUN:-0}" != "1" ]] || return 0
     sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
-    # Only a mounted target: fsfreeze takes any directory and freezes what it lies on.
+    # Only the target with the checkpoints on it, not what an earlier run has left there:
+    # fsfreeze takes any directory and freezes what it lies on.
     # Ctrl+C must not come in between, everything would hang.
     # By the filesystem that is there: in the manual scheme the config can be wrong.
     local fstype
     fstype=$(findmnt -nro FSTYPE "${MOUNTPOINT}" 2>/dev/null | tail -1) || fstype=""
-    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null && [[ "${fstype:-${FILESYSTEM:-}}" == "xfs" ]]; then
+    if [[ "${CHECKPOINT_DIR}" == "${MOUNTPOINT%/}"/* ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null && [[ "${fstype:-${FILESYSTEM:-}}" == "xfs" ]]; then
         ( trap '' INT TERM HUP; if fsfreeze -f "${MOUNTPOINT}" 2>/dev/null; then fsfreeze -u "${MOUNTPOINT}"; fi ) || \
             die "Cannot thaw ${MOUNTPOINT}: fsfreeze -u ${MOUNTPOINT}"
     fi
@@ -298,7 +299,7 @@ checkpoint_clear()   { rm -rf "${CHECKPOINT_DIR}"; einfo "All checkpoints cleare
 # copied along with the installer, whatever their names.
 remove_config_copies() {
     local file
-    rm -f "$1${CONFIG_ON_TARGET}" "$1${CONFIG_ON_TARGET}".??????
+    rm -f "$1${CONFIG_ON_TARGET}" "$1${CONFIG_ON_TARGET}".?????? "$1${NEW_STORE_ON_TARGET}"
     [[ -n "${CHROOT_INSTALLER_DIR:-}" && -d "$1${CHROOT_INSTALLER_DIR:-}" ]] || return 0
     while IFS= read -r file; do
         rm -f "${file}"
@@ -515,7 +516,7 @@ _infer_from_fstab() {
         # The other btrfs subvolumes
         if [[ "${fstype}" == "btrfs" && "${mpoint}" != "/" && -n "${BTRFS_SUBVOLUMES:-}" && \
               "${opts}" =~ subvol=/?([^,:]+) && "${mpoint}" == /* && "/${mpoint}/" != */../* && "${mpoint}" != *:* ]]; then
-            BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]}:${mpoint}"
+            BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]//\\040/ }:${mpoint}"
         fi
 
         if [[ "${fstype}" == "swap" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]]; then

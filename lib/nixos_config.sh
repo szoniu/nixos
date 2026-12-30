@@ -43,37 +43,73 @@ run_nixos_generate_config() {
 # for its files to reach the disk. After a power cut they can be empty, the list of kernel
 # modules among them. nixos-install does not look into a valid path: it ends with success,
 # and the system does not start, or a program is missing in it.
+#
+# Emptied is only a store this installation has begun (NEW_STORE_ON_TARGET). A @nix that
+# was kept from an earlier NixOS has generations in it that nobody can download again.
 _repair_interrupted_store() {
     # Mounted, and with a name: without one this would be the store of the live system
-    [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT:?}" && [[ -e "${MOUNTPOINT}/nix/var/nix/db/db.sqlite" ]] || return 0
+    [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT:?}" || return 0
+    local mark="${MOUNTPOINT}${NEW_STORE_ON_TARGET}"
+    if [[ ! -e "${MOUNTPOINT}/nix/var/nix/db/db.sqlite" ]]; then
+        if [[ -z "$(ls -A "${MOUNTPOINT}/nix/store" 2>/dev/null)" ]]; then
+            mkdir -p "${mark%/*}"; touch "${mark}"; sync -f "${mark}" 2>/dev/null || sync
+        fi
+        return 0
+    fi
+    # A store that was here before, and nothing has been interrupted
+    if [[ ! -e "${mark}" && "${_KEEP_DISK:-0}" != "1" ]]; then return 0; fi
+
     einfo "Checking what the interrupted nixos-install has left (this reads all of it)..."
-    local repaired=1
-    nix-store --store "${MOUNTPOINT}" --verify --check-contents --repair >> "${LOG_FILE}" 2>&1 || repaired=0
-    _drop_damaged_kernels
-    [[ ${repaired} -eq 0 ]] || return 0
-    # Something made here, which no server has. In an unfinished system there is nothing in
-    # /nix that nixos-install would not put there again.
-    ewarn "Not everything could be repaired, so all of it is downloaded again"
-    chmod -R u+w "${MOUNTPOINT:?}/nix" 2>/dev/null || true
-    find "${MOUNTPOINT:?}/nix" -mindepth 1 -delete 2>/dev/null || true
-    [[ -z "$(ls -A "${MOUNTPOINT}/nix/store" 2>/dev/null)" ]] || die "${MOUNTPOINT}/nix cannot be emptied. Nothing else was changed. To install again, run ./install.sh"
+    if nix-store --store "${MOUNTPOINT}" --verify --check-contents --repair >> "${LOG_FILE}" 2>&1; then return 0; fi
+
+    if [[ ! -e "${mark}" ]]; then
+        ewarn "Some paths in /nix are damaged and could not be repaired. They may be of the NixOS that was here before."
+        printf '%s\t%s\tcmd: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "Repairing the Nix store" \
+            "nix-store --verify --check-contents --repair" >> "${SKIPPED_LOG}" || true
+        return 0
+    fi
+    has_network || die "The interrupted installation is damaged, and there is no network to repair it. Nothing was deleted. Connect to the network and run ./install.sh --resume again."
+    # Something made here, which no server has. All of it was put there by nixos-install,
+    # which does it again.
+    _empty_new_store
 }
 
-# _drop_damaged_kernels — Kernels on the ESP that are not what is in the store
+# _empty_new_store — Everything out of /nix of the new system, and of nothing else
+_empty_new_store() {
+    local store="${MOUNTPOINT:?}/nix" source
+    if [[ -n "$(findmnt -rn -o TARGET 2>/dev/null | grep -F "${store}/" || true)" ]]; then
+        die "Something is mounted below ${store}, so it is not emptied. Nothing was deleted. Unmount it and run ./install.sh --resume again."
+    fi
+    if mountpoint -q "${store}"; then
+        source=$(findmnt -rn -o SOURCE "${store}" 2>/dev/null | tail -1) || source=""
+        same_device "${source%%\[*}" "${ROOT_PARTITION:-}" || \
+            die "${store} is on ${source:-another disk}, not on ${ROOT_PARTITION:-the root partition}, so it is not emptied. Nothing was deleted."
+    fi
+    ewarn "Not everything could be repaired, so all of it is downloaded again"
+    chmod -R u+w "${store}" 2>/dev/null || true
+    find "${store}" -xdev -mindepth 1 -delete 2>/dev/null || true
+    [[ -z "$(find "${store}" -xdev -mindepth 1 2>/dev/null | head -1 || true)" ]] || \
+        die "${store} could be emptied only in part. The interrupted installation cannot be continued. To install again, run ./install.sh"
+}
+
+# _mend_kernels — Kernels on the ESP that are not what is in the store
 #
 # The script that installs GRUB copies a kernel only when there is no file by that name, and
-# it does not wait for the disk either. A file whose original is not in our store belongs
-# to another NixOS on the same ESP.
-_drop_damaged_kernels() {
+# it does not wait for the disk either: an empty one from before the power cut stays. After
+# nixos-install, when the store is whole. Not deleted before it: a file of that name can be
+# the good kernel of another NixOS on the same ESP. One whose original is not in our store
+# is certainly not ours.
+_mend_kernels() {
     local file name dir rest
     for file in "${MOUNTPOINT}"/boot/kernels/*; do
         [[ -f "${file}" ]] || continue
         name="${file##*/}"
         for dir in "${MOUNTPOINT}/nix/store/${name%%-*}"-*; do
             rest="${name#"${dir##*/}"-}"
-            if [[ -d "${dir}" && "${rest}" != "${name}" && -f "${dir}/${rest}" ]] && ! cmp -s "${file}" "${dir}/${rest}"; then
+            if [[ -d "${dir}" && "${rest}" != "${name}" && -s "${dir}/${rest}" ]] && ! cmp -s "${file}" "${dir}/${rest}"; then
                 ewarn "Damaged by the interruption: /boot/kernels/${name}"
-                rm -f "${file}"
+                try "Copying ${name} to the ESP again" cp -f "${dir}/${rest}" "${file}"
+                break
             fi
         done
     done
@@ -90,6 +126,7 @@ run_nixos_install() {
 
     _repair_interrupted_store
     try "Installing NixOS" nixos-install --root "${MOUNTPOINT}" --no-root-passwd
+    _mend_kernels
 
     einfo "nixos-install completed"
 }
@@ -103,10 +140,13 @@ _drop_account_leftovers() {
     local file left
     for file in passwd shadow group gshadow subuid subgid; do
         for left in "${MOUNTPOINT}/etc/${file}".cio?????? "${MOUNTPOINT}/etc/${file}+" "${MOUNTPOINT}/etc/${file}".[0-9]* "${MOUNTPOINT}/etc/${file}.lock"; do
-            if [[ -e "${left}" || -L "${left}" ]]; then rm -f "${left}"; fi
+            # A lock has the number of a process: passwd.4711. passwd.20261230 or shadow.1.bak
+            # is a copy somebody has made.
+            if [[ "${left##*/}" =~ \.[0-9] && ! "${left##*/}" =~ \.[0-9]{1,7}$ ]]; then continue; fi
+            if [[ -f "${left}" || -L "${left}" ]]; then rm -f "${left}"; fi
         done
     done
-    rm -f "${MOUNTPOINT}"/etc/.temp?????
+    rm -f "${MOUNTPOINT:?}"/etc/.temp?????
 }
 
 # set_nixos_passwords — Set passwords after install
