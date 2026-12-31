@@ -290,6 +290,10 @@ _reset; _disk sda sda2:ext4:R1; _install sda2 "" 1
 assert_eq "no room in /tmp to look the config through: stop, it is not damaged" "3 " \
     "$( mktemp() { if [[ "$*" == *config-check* ]]; then return 1; fi; command mktemp "$@"; }; _resume )"
 assert_eq "…with room it is taken" "0 /dev/sda2" "$(_resume)"
+# Started with an older version under whiptail. Taken for damaged, the system came up
+# without the user (nixos#8).
+printf '%s\n' "TARGET_DISK='/dev/sda'" "USERNAME='jan'" "EXTRA_PACKAGES='\"btop\" \"bluetooth\"'" > "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "a config with the quotes of whiptail is taken, with the user in it" "0 /dev/sda2 jan" "$(_resume) $( ( _resume >/dev/null; config_load "${CONFIG_FILE}" >/dev/null 2>&1; echo "${USERNAME:-}" ) )"
 
 echo "=== Two interrupted installations ==="
 # Choosing another disk in the wizard of --resume leaves the first one on purpose

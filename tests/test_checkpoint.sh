@@ -62,6 +62,26 @@ rc=0; checkpoint_reached "test3" || rc=$?
 assert_eq "test3 removed after clear" "1" "${rc}"
 
 echo ""
+echo "=== Test 5b: configuration.nix of an older version (nixos#8) ==="
+# _conf <a line of the package list> [checkpoint] — is the nixos_config phase done? The user
+# is in WHO, and with MARK nixos-install has got to the end.
+_conf() {
+    ( CHECKPOINT_DIR="${TEST_TMPDIR}/cp5"; rm -rf "${CHECKPOINT_DIR}" "${MOUNTPOINT}"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}/etc/nixos"; USERNAME="${WHO-jan}"
+      if [[ -n "${MARK:-}" ]]; then touch "${MOUNTPOINT}/etc/NIXOS"; fi
+      if [[ -n "${2:-}" ]]; then touch "${CHECKPOINT_DIR}/$2"; fi
+      printf '{\n  environment.systemPackages = with pkgs; [\n    wget\n%s\n  ];\n  boot.kernelParams = [ "quiet" ];\n}\n' "$1" > "${MOUNTPOINT}/etc/nixos/configuration.nix"
+      if checkpoint_validate nixos_config; then echo "done"; else echo "again"; fi )
+}
+assert_eq "one that Nix can read stays" "done" "$(_conf '    btop')"
+assert_eq "a package in quotes is text to Nix, and nixos-install stops on it every time: written again" "again" "$(_conf '    "btop"')"
+# Worked out from the disk the settings have no user, and this file is the last one that has
+assert_eq "…not with settings that do not know the user" "done" "$(WHO="" _conf '    "btop"')"
+assert_eq "…not under a system that is installed" "done" "$(MARK=1 _conf '    "btop"' nixos_install)"
+# "continue" after the error sets the checkpoint as well
+assert_eq "…but it is, when nixos-install was only skipped" "again" "$(_conf '    "btop"' nixos_install)"
+rm -rf "${MOUNTPOINT}"
+
+echo ""
 echo "=== Test 6: checkpoint_migrate_to_target ==="
 # Re-create checkpoints
 export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"

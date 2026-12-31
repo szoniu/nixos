@@ -362,7 +362,14 @@ checkpoint_validate() {
         nixos_generate)
             [[ -f "${MOUNTPOINT}/etc/nixos/hardware-configuration.nix" ]] ;;
         nixos_config)
-            [[ -f "${MOUNTPOINT}/etc/nixos/configuration.nix" ]] ;;
+            [[ -f "${MOUNTPOINT}/etc/nixos/configuration.nix" ]] || return 1
+            # An older version under whiptail wrote the packages with quotes. To Nix that is
+            # text, and nixos-install would stop on it with every --resume. Without the user in
+            # the settings it stays: written again, the system would have no account.
+            # Neither under an installed system; the checkpoint alone can be a skipped step.
+            if [[ -z "${USERNAME:-}" ]] || checkpoint_validate nixos_install; then return 0; fi
+            ! sed -n '/environment\.systemPackages/,/\];/p' "${MOUNTPOINT}/etc/nixos/configuration.nix" | \
+                grep -E '^ *"[^" ]+"$' >/dev/null ;;
         nixos_install)
             [[ -f "${MOUNTPOINT}/etc/NIXOS" ]] ;;
         *)
