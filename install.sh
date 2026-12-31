@@ -303,7 +303,7 @@ main() {
                         not_looked_into+="\n\nThe name or the place of a subvolume cannot be written down. Nothing happens to it,\nbut it will not be mounted:${SUBVOLUMES_LEFT_ALONE}"
                     fi
                     dialog_msgbox "Resume: Partial Recovery" \
-                        "Found checkpoints on ${RESUME_FOUND_PARTITION}, but no configuration that knows the user.\n\nPlease complete the wizard and choose the same disk.\nNo partition will be created or formatted. configuration.nix is written again\nfrom your answers, and nixos-install goes on with what is on the disk.${not_looked_into}" || true
+                        "Found checkpoints on ${RESUME_FOUND_PARTITION}, but no configuration that knows the user.\n\nPlease complete the wizard and choose the same disk.\nNo partition will be created or formatted. configuration.nix is written again\nfrom your answers, and nixos-install goes on with what is on the disk.\nWhat you have changed in it stays next to it, in configuration.nix.backup-1\n(or the next free number).${not_looked_into}" || true
                     run_configuration_wizard
                     screen_progress
                     run_post_install

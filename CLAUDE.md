@@ -64,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_config_values, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_config_values, test_kept_configuration, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
@@ -219,6 +219,7 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **Plik o stałej nazwie z `/tmp` musi należeć do roota albo do osoby, która uruchomiła `sudo` lub `doas`** (`config_is_ours`, decyzja z 30.12.2026), i nikt inny nie może do niego pisać. Podany przez `--config` przechodzi zawsze. Po `su` nie wiadomo, kto pytał, więc trzeba podać `--config`.
 - **Konfiguracja z dysku przy `--resume`:** `_is_plain_config` wpuszcza tylko linie `NAZWA='wartość'`, a plik, którego nie wziąłby `config_load` (`config_is_safe`), liczy się jako uszkodzony: partycje są odczytywane z systemu, o resztę pyta kreator.
 - **Bez konfiguracji, która zna konto, `--resume` zawsze otwiera kreator** (nixos#9): z dysku da się odczytać partycje, ale nie konto, hasła, pulpit ani pakiety, a bez pytania nikt nie mógł się zalogować. `configuration.nix` jest wtedy pisany od nowa z odpowiedzi, a `nixos-install` idzie jeszcze raz (`RESUME_ANSWERED`), bo konto musi się z nimi zgadzać. `--non-interactive` się zatrzymuje.
+- **`configuration.nix`, który już jest, nigdy nie jest nadpisywany** (`_replace_configuration` w `lib/nixos_config.sh`, nixos#10): dostaje drugą nazwę `configuration.nix.backup-N` (`ln`, pierwszy wolny numer), a nowy plik, już cały na dysku, wchodzi na jego miejsce przez `mv`. Dlatego kopia nie zajmuje miejsca i nie bywa urwana. Nie zamieniać na `cp`: przy dowiązaniu skopiowałby plik z live ISO. Bez kopii zostaje tylko plik identyczny z nowym, pusty i szablon, który `nixos-generate-config` napisał przed chwilą (kasowany od razu). Ścieżki kopii leżą w `kept-configurations` obok punktów kontrolnych, bo okno końcowe bywa dopiero w następnym `--resume`. Dowiązanie pod zainstalowanym systemem zostaje (`checkpoint_validate`), choć z live ISO prowadzi donikąd.
 - **Wybór innego dysku w kreatorze `--resume` = nowa instalacja na nim** (`resume_abandon`): stary dysk zostaje nietknięty, razem z punktami kontrolnymi. Ten sam dysk = wznowienie bez pytania o schemat (`_keep_resumed_disk`).
 - **Kopia danych z dysku leży we własnym katalogu** (`_RESUME_DIR`), nie w `CHECKPOINT_DIR` z `/tmp`; zwykłe uruchomienie punkty z `/tmp` kasuje, bo nie mówią nic o wybranym dysku.
 - `mount_filesystems` przerywa, gdy w `MOUNTPOINT` jest root innego dysku. `checkpoint_set` najpierw zrzuca dane na dysk (`sync -f`).
@@ -245,6 +246,7 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 ```bash
 bash tests/test_config.sh          # Config round-trip
 bash tests/test_config_values.sh   # Konfiguracja i preset są czytane, nigdy wykonywane
+bash tests/test_kept_configuration.sh # Kopia configuration.nix: ręczne zmiany, dowiązanie, zajęta nazwa, odcięty prąd, pełny dysk
 bash tests/test_disk.sh            # Disk planning
 bash tests/test_nixos_config.sh    # configuration.nix generation
 bash tests/test_infer_config.sh    # Config inference from installed system

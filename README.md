@@ -202,7 +202,9 @@ Jeśli instalacja została przerwana (OOM kill, zawieszenie, utrata SSH, przerwa
 2. Odzyskuje checkpointy (informacje o ukończonych fazach) i plik konfiguracji
 3. Pomija już ukończone fazy i kontynuuje od miejsca przerwania
 
-Jeśli config nie przetrwał albo nie ma w nim konta, `--resume` otwiera kreator. Partycje, hostname, timezone, keymap i nazwę użytkownika podpowiada z dysku, o resztę pyta. Potem zapisuje `configuration.nix` od nowa z Twoich odpowiedzi i jeszcze raz uruchamia `nixos-install`; tego, co już jest na dysku, nie pobiera drugi raz. **Ręczne zmiany w `configuration.nix` przepadają, więc najpierw skopiuj ten plik w inne miejsce.** Z `--non-interactive` instalator zatrzymuje się z komunikatem.
+Jeśli config nie przetrwał albo nie ma w nim konta, `--resume` otwiera kreator. Partycje, hostname, timezone, keymap i nazwę użytkownika podpowiada z dysku, o resztę pyta. Potem zapisuje `configuration.nix` od nowa z Twoich odpowiedzi i jeszcze raz uruchamia `nixos-install`; tego, co już jest na dysku, nie pobiera drugi raz. Z `--non-interactive` instalator zatrzymuje się z komunikatem.
+
+**Twoje zmiany w `configuration.nix` nie przepadają:** jeśli plik na dysku różni się od nowego, zostaje obok jako `/etc/nixos/configuration.nix.backup-1` (przy następnym takim wznowieniu `backup-2` i tak dalej). Nazwę podaje okno na końcu instalacji i log. W nowym pliku tych zmian nie ma: przenieś je sam i uruchom `sudo nixos-rebuild switch`. Dowiązanie, np. do `~/dotfiles`, też dostaje nową nazwę, a pliku, do którego prowadzi, instalator nie rusza. Gdy kopii nie da się zrobić, na przykład na pełnym dysku, instalator się zatrzymuje i zostawia wszystko, jak było.
 
 Co przetrwało na dysku docelowym:
 - **Checkpointy** — pliki w `/tmp/nixos-installer-checkpoints/` na partycji docelowej

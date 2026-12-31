@@ -103,6 +103,8 @@ assert_eq "…the answers are answers about a new installation" "WIZARD PROGRESS
 _shows='RESUME_UNREADABLE=/dev/sda7; dialog_msgbox() { echo "BOX $2"; };'
 assert_contains "a partition that cannot be mounted is named before going on" "cannot be mounted: /dev/sda7" "$(_main 0 /dev/sdb2 "${_shows}" | grep BOX)"
 assert_contains "…also when the config is worked out" "cannot be mounted: /dev/sda7" "$(_main 1 /dev/sdb2 "${_shows}" | grep BOX)"
+# The answers of the wizard replace what the user has written into configuration.nix (nixos#10)
+assert_contains "before the wizard: what happens to the configuration.nix that is there" "configuration.nix.backup-1" "$(_main 1 /dev/sdb2 "${_shows}" | grep BOX)"
 assert_contains "a subvolume that is left out is said there too, by its place" "will not be mounted: /srv" \
     "$(_main 1 /dev/sdb2 "${_shows} infer_config_from_partition() { SUBVOLUMES_LEFT_ALONE=' /srv'; ROOT_PARTITION=/dev/sdb2 ESP_PARTITION=/dev/sdb1 TARGET_DISK=/dev/sdb; };" | grep BOX)"
 assert_contains "…also before the wizard" "will not be mounted: /srv" \

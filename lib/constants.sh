@@ -10,6 +10,8 @@ readonly INSTALLER_NAME="NixOS TUI Installer"
 : "${LOG_FILE:=/tmp/nixos-installer.log}"
 : "${CHECKPOINT_DIR:=/tmp/nixos-installer-checkpoints}"
 : "${CHECKPOINT_DIR_SUFFIX:=/tmp/nixos-installer-checkpoints}"
+# Lies next to the checkpoints: where the earlier configuration.nix is kept, one path per line
+readonly KEPT_CONFIGURATIONS="kept-configurations"
 : "${CONFIG_FILE:=/tmp/nixos-installer.conf}"
 # The copy on the disk being installed, for --resume. A fixed name: with
 # `--config my.conf` it was saved as my.conf and --resume never found it.
