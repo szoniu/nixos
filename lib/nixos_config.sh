@@ -51,7 +51,7 @@ _replace_configuration() {
         # For the last window, which can be that of a later --resume. Written down first: that
         # one finds the new file in place, and would know of no copy.
         if ! { mkdir -p "${CHECKPOINT_DIR}" && echo "${kept}" >> "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" &&
-               ln -PT "${file}" "${file}.backup-${n}"; }; then rm -f "${new}"; return 1; fi
+               checkpoint_settle && ln -PT "${file}" "${file}.backup-${n}"; }; then rm -f "${new}"; return 1; fi
         echo "${kept}"
     fi
     # Without this the new name can reach the disk before what is in the file

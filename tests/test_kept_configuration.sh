@@ -158,8 +158,16 @@ done
 
 # A process that is killed loses nothing it has written, a disk without power does
 _fresh; echo "mine" > "${F}"; : > "${T}/order"
-_write box 'for c in ln sync mv; do eval "$c() { echo $c >> \"${T}/order\"; command $c \"\$@\"; }"; done'
+_write box 'checkpoint_settle() { :; }; for c in ln sync mv; do eval "$c() { echo $c >> \"${T}/order\"; command $c \"\$@\"; }"; done'
 assert_eq "both files are on the disk before the new one takes the name" "ln sync mv" "$(paste -sd' ' "${T}/order")"
+
+# --resume looks at xfs without its journal, and half a change of the directory with the
+# checkpoints cannot be read at all (void#57)
+_fresh; echo "mine" > "${F}"; : > "${T}/order"
+_write box 'CHECKPOINT_DIR="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; findmnt() { echo xfs; }; mountpoint() { return 0; }
+    fsfreeze() { echo "freeze$1 $(cat "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}")" >> "${T}/order"; }; ln() { echo ln >> "${T}/order"; command ln "$@"; }'
+assert_eq "xfs: the list next to the checkpoints is in its place before anything else" \
+    "0 freeze-f /etc/nixos/configuration.nix.backup-1|freeze-u /etc/nixos/configuration.nix.backup-1|ln" "${RC} $(paste -sd'|' "${T}/order")"
 
 echo "=== No copy, no new file ==="
 # _stopped <stubs> — the user's file, what lies in the directory, and the code
