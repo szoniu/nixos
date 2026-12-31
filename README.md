@@ -119,6 +119,7 @@ sudo nixos-rebuild switch
 ./install.sh --resume
 
 # Dry-run — przechodzi cały flow BEZ dotykania dysków
+# (jako jedyny, poza --help, działa obok trwającej instalacji; log: /tmp/nixos-installer-dry-run.log)
 ./install.sh --dry-run
 ```
 
