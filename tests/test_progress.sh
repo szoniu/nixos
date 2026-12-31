@@ -214,6 +214,25 @@ assert_eq "a new installation does not start with what an earlier try has left o
 echo "a step of this one" > "${SKIPPED_LOG}"; _go resume nixos_generate "${R}" root yes >/dev/null
 assert_eq "…--resume does" "1" "$(grep -c 'of this one' "${SKIPPED_LOG}" || true)"
 
+echo "=== Hooks (nixos#6) ==="
+mkdir -p "${T}/hooks"; _H="HOOKS_DIR=${T}/hooks"
+for _h in {before,after}_disks; do
+    printf '#!/bin/sh\necho "%s" >> "%s/trace"\n' "${_h}" "${T}" > "${T}/hooks/${_h}.sh"; chmod +x "${T}/hooks/${_h}.sh"
+done
+assert_contains "around the phase" "before_disks FORMAT mount after_disks" "$(_go full "" "" root yes "${_H}")"
+# What such a hook prepares a disk for does not happen: the installation is on it
+assert_eq "--resume partitions nothing: no before_disks" "after_disks" "$(_go resume nixos_generate "${R}" root yes "${_H}" | grep -oE '(before|after)_disks' | paste -sd' ')"
+assert_eq "a dry run runs none" "0" "$(_go full "" "" root yes "${_H}" DRY_RUN=1 | grep -cE '(before|after)_' || true)"
+
+# In a config file there is no "export", and a hook is a program of its own
+printf '#!/bin/sh\necho "at ${MOUNTPOINT:-none} ${TARGET_DISK:-none}" >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_contains "it knows the settings and where the new system is" "at ${MOUNTPOINT} /dev/x" \
+    "$(export -n MOUNTPOINT TARGET_DISK; _go full "" "" root yes "${_H}")"
+# --install once more after a finished installation: the disk is still that of a whole system
+printf '#!/bin/sh\necho WIPED >> "%s/trace"\n' "${T}" > "${T}/hooks/before_disks.sh"
+assert_eq "not before somebody has typed ERASE" "0" "$(HAS="disks finalize" _go install "" "" root yes "${_H}" | grep -c WIPED || true)"
+assert_eq "…typed: it runs, once" "1" "$(HAS="disks finalize" _go install "" "" root yes TYPED=ERASE "${_H}" | grep -o WIPED | wc -l)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"
