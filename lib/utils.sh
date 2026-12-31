@@ -2,15 +2,6 @@
 # utils.sh — Utility functions: try (interactive recovery), countdown, dependency checks
 source "${LIB_DIR}/protection.sh"
 
-# subvolume_fits <name, or a whole layout> — Can it be mounted and written down?
-#
-# It goes into the options of mount and into fstab, never into a shell. A double quote
-# starts a quoted part there, and a backslash an escape. nixos-generate-config puts it
-# between double quotes as it is, where ${ starts Nix code.
-subvolume_fits() {
-    [[ "$1" != *[\"\\\$[:cntrl:]]* ]]
-}
-
 # try — Execute a command with interactive recovery on failure
 # LIVE_OUTPUT=1 → show output on terminal via tee (for long-running phases)
 try() {
