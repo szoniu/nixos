@@ -33,6 +33,18 @@ _install() {
 }
 VERIFY="nix-store --store T --verify --check-contents --repair"
 
+echo "=== --resume from another medium (nixos#7) ==="
+# _medium <stateVersion on the disk> <release of the medium, empty: it does not say>
+_medium() {
+    _fresh; mkdir -p "${M}/etc/nixos"; if [[ -n "$1" ]]; then printf '{\n  # system.stateVersion = "99.05";\n  system.stateVersion = "%s";\n}\n' "$1" > "${M}/etc/nixos/configuration.nix"; fi
+    ( R="$2"; nixpkgs_release() { [[ -n "${R}" ]] && echo "${R}"; }; _install true ) | grep -oE 'nixos-install|CODE 1' || true
+}
+assert_eq "the one it was started with, or a newer one: goes on" "nixos-install nixos-install nixos-install" "$(_medium 27.05 27.05) $(_medium 26.11 27.05) $(_medium 24.11 27.05)"
+# The services would take the data they set up now for data of the newer release
+assert_eq "an older one: stop before anything is installed" "CODE 1 CODE 1" "$(_medium 27.05 26.11) $(_medium 27.05 "")"
+assert_eq "…and the file stays as it is" "1" "$(grep -c '^  system.stateVersion = "27.05";' "${M}/etc/nixos/configuration.nix")"
+assert_eq "no version in the file: nothing to compare" "nixos-install" "$(_medium "" 26.11)"
+
 echo "=== The store ==="
 _fresh
 assert_eq "an interrupted one is checked and repaired first" "${VERIFY}|nixos-install, store: 1 and database" "$(_install true)"

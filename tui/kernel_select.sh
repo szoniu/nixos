@@ -8,7 +8,7 @@ screen_kernel_select() {
 
     local choice
     choice=$(dialog_radiolist "Kernel" \
-        "default" "Default kernel (matches NixOS channel)" "${on_def}" \
+        "default" "Default kernel (of this NixOS release)" "${on_def}" \
         "latest"  "Latest stable kernel" "${on_latest}" \
         "lts"     "LTS kernel (long-term support)" "${on_lts}" \
         "zen"     "Zen kernel (desktop-optimized)" "${on_zen}") || return "${TUI_BACK}"

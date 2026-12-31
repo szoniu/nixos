@@ -137,7 +137,7 @@ sudo nixos-rebuild switch
 | 1 | Welcome | Sprawdzenie wymagań (root, UEFI, sieć, nixos-install) |
 | 2 | Preset | Opcjonalne załadowanie gotowej konfiguracji |
 | 3 | Hardware | Podgląd wykrytego CPU, GPU (hybrid), dysków, peryferiów, Windows/Linux |
-| 4 | Channel | NixOS stable/unstable + Flakes |
+| 4 | Flakes | Włączenie Nix Flakes (wersja NixOS jest taka jak na nośniku) |
 | 5 | Dysk | Wybór dysku + schemat (auto/dual-boot/manual) |
 | 6 | Filesystem | ext4 / btrfs / XFS + opcjonalne LUKS szyfrowanie |
 | 7 | Swap | zram / partycja / brak |

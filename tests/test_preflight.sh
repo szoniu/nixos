@@ -25,6 +25,18 @@ rm "${T}/iso/nixos-install"
 rc=0; PATH="${T}/iso" check_dependencies > /dev/null 2>&1 || rc=$?
 assert_eq "without nixos-install: refused" 1 "${rc}"
 
+echo "=== A medium whose nixpkgs does not say its release (nixos#7) ==="
+# The real function out of install.sh. Said here, before anything is partitioned.
+eval "$(sed -n '/^preflight_checks()/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+# _pre <release of nixpkgs> <DRY_RUN>
+_pre() {
+    ( is_root() { :; }; is_efi() { :; }; has_network() { :; }; check_dependencies() { :; }; nix-instantiate() { [[ -n "${V}" ]] && echo "\"${V}\""; }; V="$1" DRY_RUN="$2"
+      ( preflight_checks ) > "${T}/pre" 2>&1 && echo -n "went on" || echo -n "stopped"; echo " $(grep -c 'which NixOS release.*Nothing was changed' "${T}/pre" || true)" )
+}
+assert_eq "it says: goes on" "went on 0" "$(_pre 27.05 0)"
+assert_eq "it does not: stop with a reason" "stopped 1" "$(_pre "" 0)"
+assert_eq "a dry run on another system goes on" "went on 0" "$(_pre "" 1)"
+
 echo "=== A network that drops ping ==="
 _net() { # <ping: 0|1> <curl: 0|1>
     ( eval "ping() { return $1; }; curl() { echo \"\$*\" > '${T}/asked'; return $2; }"

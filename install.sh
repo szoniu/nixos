@@ -28,7 +28,7 @@ source "${LIB_DIR}/preset.sh"
 source "${TUI_DIR}/welcome.sh"
 source "${TUI_DIR}/preset_load.sh"
 source "${TUI_DIR}/hw_detect.sh"
-source "${TUI_DIR}/channel_select.sh"
+source "${TUI_DIR}/flakes_select.sh"
 source "${TUI_DIR}/disk_select.sh"
 source "${TUI_DIR}/filesystem_select.sh"
 source "${TUI_DIR}/swap_config.sh"
@@ -141,7 +141,7 @@ run_configuration_wizard() {
         screen_welcome \
         screen_preset_load \
         screen_hw_detect \
-        screen_channel_select \
+        screen_flakes_select \
         screen_disk_select \
         screen_filesystem_select \
         screen_swap_config \
@@ -176,6 +176,7 @@ preflight_checks() {
         is_efi || die "UEFI boot required"
         has_network || die "Network required"
         check_dependencies || die "Missing required dependencies"
+        nixpkgs_release >/dev/null || die "Cannot tell which NixOS release nixos-install would install: there is no nixpkgs, or it does not say. Nothing was changed. Start from the NixOS installation medium."
     fi
     einfo "Preflight OK"
 }

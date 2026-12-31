@@ -32,7 +32,7 @@ assert_not_contains() {
 set_base_config() {
     HOSTNAME="testbox"; TIMEZONE="Europe/Warsaw"; LOCALE="en_US.UTF-8"; KEYMAP="us"
     GPU_VENDOR="intel"; GPU_DRIVER="modesetting"; GPU_NVIDIA_OPEN="no"
-    NIXOS_CHANNEL="nixos-24.11"; USERNAME="alice"; USER_GROUPS="wheel,networkmanager"
+    USERNAME="alice"; USER_GROUPS="wheel,networkmanager"
     ENABLE_SSH="no"; ENABLE_BLUETOOTH="no"; ENABLE_PRINTING="no"; ENABLE_FLATPAK="no"
     ENCRYPTION="none"; WINDOWS_DETECTED=0; ESP_REUSE="no"; KERNEL_PACKAGE="default"
     DESKTOP_EXTRAS=""; EXTRA_PACKAGES=""
@@ -43,41 +43,41 @@ set_base_config() {
 echo "=== Test 1: ENABLE_FINGERPRINT=yes -> fprintd ==="
 set_base_config
 ENABLE_FINGERPRINT="yes"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "fprintd enabled" "fprintd" "${output}"
 
 echo ""
 echo "=== Test 2: ENABLE_THUNDERBOLT=yes -> bolt ==="
 set_base_config
 ENABLE_THUNDERBOLT="yes"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "bolt enabled" "bolt" "${output}"
 
 echo ""
 echo "=== Test 3: ENABLE_SENSORS=yes -> iio ==="
 set_base_config
 ENABLE_SENSORS="yes"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "iio enabled" "iio" "${output}"
 
 echo ""
 echo "=== Test 4: ENABLE_WWAN=yes -> ModemManager ==="
 set_base_config
 ENABLE_WWAN="yes"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "ModemManager enabled" "modemmanager" "${output}"
 
 echo ""
 echo "=== Test 5: ENABLE_ASUSCTL=yes -> asusd (via _nix_services) ==="
 set_base_config
 ENABLE_ASUSCTL="yes"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "asusd enabled" "asusd" "${output}"
 
 echo ""
 echo "=== Test 6: All peripherals disabled -> none present ==="
 set_base_config
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_not_contains "No fprintd" "fprintd" "${output}"
 assert_not_contains "No bolt" "bolt" "${output}"
 assert_not_contains "No iio" "iio" "${output}"
