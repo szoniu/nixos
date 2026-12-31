@@ -228,6 +228,20 @@ _fresh; echo "mine" > "${F}"; _to_the_end one 'run_nixos_install() { exit 1; }' 
 rm "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/nixos_config"
 assert_eq "written again in between: both copies" "backup-1 backup-2" "$(_to_the_end two | grep -o 'backup-[0-9]' | paste -sd' ' -)"
 
+echo "=== It stops, and says why (nixos#10) ==="
+# From here an absolute link leads into the live system: to nowhere, or to a directory of that
+_link() { rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}/etc" "${MOUNTPOINT}/home/jan/nixos"; ln -s "$1" "${D}"; }
+_link /nowhere/dotfiles/nixos; _write
+assert_eq "/etc/nixos is a link that leads nowhere from here" "1 1" "${RC} $(grep -c 'etc/nixos is a link to /nowhere/dotfiles/nixos.*--resume' "${T}/out" || true)"
+mkdir -p "${T}/live-system"; _link "${T}/live-system"; _write
+assert_eq "…or to a directory of the live system: nothing is written there" "1 0" "${RC} $(command ls -A "${T}/live-system" | wc -l)"
+_link "${T}/live-system"; rc=0; ( nixos-generate-config() { touch "${D}/hardware-configuration.nix"; }; run_nixos_generate_config ) > "${T}/out" 2>&1 || rc=$?
+assert_eq "…not by nixos-generate-config either, which comes first" "1 0 1" "${rc} $(command ls -A "${T}/live-system" | wc -l) $(grep -c 'is a link to' "${T}/out" || true)"
+_link ../home/jan/nixos; _write
+assert_eq "a link that stays in the new system is fine" "0 configuration.nix" "${RC} $(command ls "${MOUNTPOINT}/home/jan/nixos")"
+_fresh; echo "mine" > "${F}"; _write box 'ENCRYPTION=luks LUKS_PARTITION=/dev/x2; get_uuid() { return 1; }'
+assert_eq "the encrypted partition has no UUID" "1 1 mine" "${RC} $(grep -c 'UUID of the encrypted partition /dev/x2' "${T}/out" || true) $(cat "${F}")"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

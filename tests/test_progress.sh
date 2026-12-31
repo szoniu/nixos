@@ -209,6 +209,11 @@ assert_eq "nothing left over from writing it" "nixos-installer.conf" "$(command 
 assert_eq "interrupted while saving: the previous file is whole" "0 1" \
     "$(grep -c "HOSTNAME='changed'" "${T}/keep.conf" || true) $(grep -c '^# Version' "${T}/keep.conf")"
 
+echo "a step of an earlier try" > "${SKIPPED_LOG}"; _go full "" "" root yes >/dev/null
+assert_eq "a new installation does not start with what an earlier try has left out" "" "$(grep earlier "${SKIPPED_LOG}" 2>/dev/null || true)"
+echo "a step of this one" > "${SKIPPED_LOG}"; _go resume nixos_generate "${R}" root yes >/dev/null
+assert_eq "…--resume does" "1" "$(grep -c 'of this one' "${SKIPPED_LOG}" || true)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

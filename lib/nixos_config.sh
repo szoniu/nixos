@@ -2,6 +2,17 @@
 # nixos_config.sh — Generate /etc/nixos/configuration.nix from installer config
 source "${LIB_DIR}/protection.sh"
 
+# _require_config_inside — /etc/nixos as a link to a directory with an absolute path
+#
+# In the running system that is fine (/home/jan/dotfiles/nixos), from here it leads into the
+# live system: to nowhere, or to a directory that is lost with the next start.
+_require_config_inside() {
+    local dir="${MOUNTPOINT}/etc/nixos" real root
+    real=$(realpath -m "${dir}") && root=$(realpath -m "${MOUNTPOINT}") || return 0
+    if [[ "${real}" == "${root}"/* ]]; then return 0; fi
+    die "/etc/nixos is a link to $(readlink "${dir}" || echo "${real}"), which leads out of the new system from here. Nothing was written. Make it a relative link (ln -sfn ../home/... ${dir}), or put a directory in its place, and run ./install.sh --resume."
+}
+
 # generate_nixos_config — Build the full configuration.nix
 generate_nixos_config() {
     local config_dir="${MOUNTPOINT}/etc/nixos" release text kept
@@ -13,6 +24,7 @@ generate_nixos_config() {
         ewarn "[DRY-RUN] Cannot tell which NixOS release it would be: no nixpkgs here"
         release="release of nixpkgs"
     fi
+    if [[ "${DRY_RUN}" != "1" ]]; then _require_config_inside; fi
     mkdir -p "${config_dir}"
 
     einfo "Generating configuration.nix..."
@@ -78,6 +90,7 @@ run_nixos_generate_config() {
         return 0
     fi
 
+    _require_config_inside
     try "Generating hardware configuration" _generate_hardware_config
 
     # Back up the generated hardware-configuration.nix
@@ -109,7 +122,11 @@ _repair_interrupted_store() {
     if [[ ! -e "${mark}" && "${_KEEP_DISK:-0}" != "1" ]]; then return 0; fi
 
     einfo "Checking what the interrupted nixos-install has left (this reads all of it)..."
-    if nix-store --store "${MOUNTPOINT}" --verify --check-contents --repair >> "${LOG_FILE}" 2>&1; then return 0; fi
+    local rc=0
+    nix-store --store "${MOUNTPOINT}" --verify --check-contents --repair >> "${LOG_FILE}" 2>&1 || rc=$?
+    # What an earlier try has noted is settled now, or noted anew
+    skipped_step_forget "Repairing the Nix store"
+    if [[ ${rc} -eq 0 ]]; then return 0; fi
 
     if [[ ! -e "${mark}" ]]; then
         ewarn "Some paths in /nix are damaged and could not be repaired. They may be of the NixOS that was here before."
@@ -481,7 +498,8 @@ NIX
 
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
         local luks_uuid
-        luks_uuid=$(get_uuid "${LUKS_PARTITION}")
+        luks_uuid=$(get_uuid "${LUKS_PARTITION:-}") || \
+            die "The UUID of the encrypted partition ${LUKS_PARTITION:-(none is set)} cannot be read, and without it the new system would not find its root. configuration.nix is as it was. Check that the disk is connected and run ./install.sh --resume."
         cat << NIX
 
   # LUKS encryption
