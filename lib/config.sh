@@ -88,7 +88,7 @@ _config_plain_lines() {
 # starts a quoted part there, and a backslash an escape. nixos-generate-config puts it
 # between double quotes as it is, where ${ starts Nix code.
 subvolume_fits() {
-    [[ "$1" != *[\"\\\$[:cntrl:]]* ]]
+    [[ "$1" != *[\"\\[:cntrl:]]* && "$1" != *'${'* ]]
 }
 
 # _config_values_fit <plain lines> — Do the values stay text where they are used?
@@ -122,7 +122,7 @@ _config_values_fit() (
                 eerror "${name} has to be the path of a device" ;;
             BTRFS_SUBVOLUMES)     # names found on the disk may have brackets in them
                 if subvolume_fits "${value}"; then continue; fi
-                eerror "${name} must not contain double quotes, \$, \\ or control characters" ;;
+                eerror "${name} must not contain double quotes, \${, \\ or control characters" ;;
             DETECTED_OSES_SERIALIZED|*_DEVICE_NAME|UMPC_MODEL|UMPC_VENDOR)
                 if [[ "${value}" != *[$'\n\r']* ]]; then continue; fi
                 eerror "${name} has to be a single line" ;;

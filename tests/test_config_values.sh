@@ -83,7 +83,7 @@ while IFS='=' read -r _name _text; do
     assert_eq "${_name}: ${_text}" "${_text}" "$(_value "${_name}")"
 done <<'GOOD'
 BTRFS_SUBVOLUMES=@:/:@home:/home:@backup (old) [1]:/backup
-BTRFS_SUBVOLUMES=@:/:john's `x`:/srv
+BTRFS_SUBVOLUMES=@:/:john's $1 `x`:/srv
 TARGET_DISK=/dev/disk/by-id/nvme-X_1.2
 LOCALE=ca_ES.UTF-8@valencia
 TIMEZONE=America/Port-au-Prince
