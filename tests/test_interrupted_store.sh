@@ -45,6 +45,12 @@ assert_eq "an older one: stop before anything is installed" "CODE 1 CODE 1" "$(_
 assert_eq "…and the file stays as it is" "1" "$(grep -c '^  system.stateVersion = "27.05";' "${M}/etc/nixos/configuration.nix")"
 assert_eq "no version in the file: nothing to compare" "nixos-install" "$(_medium "" 26.11)"
 
+# Installed again after new answers in the wizard. "continue" after an error sets the
+# checkpoint, and with the mark of the first time --resume would take it for done.
+_skipped() { ( _fresh; mkdir -p "${M}/etc"; touch "${M}/etc/NIXOS"; nixpkgs_release() { echo 27.05; }; _repair_interrupted_store() { :; }; _mend_kernels() { :; }; nixos-install() { return 1; }; try() { shift; "$@" || true; }
+    run_nixos_install >/dev/null 2>&1; if [[ -e "${M}/etc/NIXOS" ]]; then echo "marked"; else echo "not marked"; fi ); }
+assert_eq "a second nixos-install that was skipped leaves no mark of the first" "not marked" "$(_skipped)"
+
 echo "=== The store ==="
 _fresh
 assert_eq "an interrupted one is checked and repaired first" "${VERIFY}|nixos-install, store: 1 and database" "$(_install true)"

@@ -9,6 +9,8 @@ RESUME_FOUND_PARTITION=""
 RESUME_FOUND_FSTYPE=""
 # RESUME_HAS_CONFIG — was the config file there next to the checkpoints?
 RESUME_HAS_CONFIG=0
+# RESUME_ANSWERED — 1 when the wizard of --resume has asked for everything again
+RESUME_ANSWERED=0
 # RESUME_FSTAB — /etc/fstab of that installation (empty before the fstab phase)
 RESUME_FSTAB=""
 # RESUME_PROBLEM — why the search ended without an answer (code 3)
@@ -188,7 +190,11 @@ _copy_resume_data() {
         # What config_load would refuse counts as damaged too: here it can still be worked out
         local rc=1
         if _is_plain_config "${CONFIG_FILE}"; then rc=0; config_is_safe "${CONFIG_FILE}" || rc=$?; fi
-        if [[ ${rc} -eq 0 ]]; then
+        if [[ ${rc} -eq 0 ]] && ! grep -E "^(USERNAME='[^']|ROOT_PASSWORD_SET='yes')" "${CONFIG_FILE}" >/dev/null; then
+            # Saved by an earlier --resume that had worked it out from the disk
+            ewarn "The config on the disk knows nobody who could log in — the wizard will ask"
+            rm -f "${CONFIG_FILE}"
+        elif [[ ${rc} -eq 0 ]]; then
             RESUME_HAS_CONFIG=1
         elif [[ ${rc} -eq 2 ]]; then
             # Not damaged, only not looked through. Worked out anew it would lose the hashes,
