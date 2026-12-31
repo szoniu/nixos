@@ -14,7 +14,13 @@ readonly -a PRESET_HW_VARS=(
 
 preset_export() {
     local file="$1"
-    mkdir -p "$(dirname "${file}")"
+    mkdir -p "$(dirname "${file}")" || return 1
+    if [[ -d "${file}" ]]; then eerror "${file} is a directory"; return 1; fi
+    # A new file first: when it cannot be written whole, the old one stays as it was
+    # Readable for everybody (mktemp makes it 0600): there are no hashes in it, and on the
+    # live system it is copied off by the user nixos, root cannot log in over SSH
+    local new
+    new=$(mktemp "${file}.XXXXXX") || return 1
     {
         echo "#!/usr/bin/env bash"
         echo "# NixOS TUI Installer Preset"
@@ -31,9 +37,12 @@ preset_export() {
             local is_hw=0
             local hw2; for hw2 in "${PRESET_HW_VARS[@]}"; do [[ "${var}" == "${hw2}" ]] && { is_hw=1; break; }; done
             [[ ${is_hw} -eq 1 ]] && continue
-            [[ -n "${!var+x}" ]] && echo "${var}=${!var@Q}"
+            if [[ -n "${!var+x}" ]]; then echo "${var}=${!var@Q}"; fi
         done
-    } > "${file}"
+        # Written last: on a full disk this line fails, and with it the whole block. The
+        # loop alone ends well when the last variable of the list is not set.
+        echo "# --- End ---"
+    } > "${new}" && chmod 644 "${new}" && mv -f "${new}" "${file}" || { rm -f "${new}"; return 1; }
     einfo "Preset exported to ${file}"
 }
 
@@ -46,7 +55,7 @@ preset_import() {
         [[ -n "${!hw+x}" ]] && saved_hw["${hw}"]="${!hw}"
     done
 
-    config_load "${file}"
+    config_load "${file}" || return 1
 
     for hw in "${PRESET_HW_VARS[@]}"; do
         if [[ -n "${saved_hw[${hw}]+x}" ]]; then

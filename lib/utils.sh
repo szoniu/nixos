@@ -517,6 +517,7 @@ _installed_fstab() {
 }
 
 _infer_from_fstab() {
+    SUBVOLUMES_LEFT_ALONE=""     # where they were mounted; said before the installation goes on
     local mp="$1"
     local line dev mpoint fstype opts rest
     while IFS= read -r line; do
@@ -548,7 +549,13 @@ _infer_from_fstab() {
         # The other btrfs subvolumes
         if [[ "${fstype}" == "btrfs" && "${mpoint}" != "/" && -n "${BTRFS_SUBVOLUMES:-}" && \
               "${opts}" =~ subvol=/?([^,:]+) && "${mpoint}" == /* && "/${mpoint}/" != */../* && "${mpoint}" != *:* ]]; then
-            BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]//\\040/ }:${mpoint}"
+            local subvol="${BASH_REMATCH[1]//\\040/ }"
+            if subvolume_fits "${subvol}:${mpoint}"; then
+                BTRFS_SUBVOLUMES+=":${subvol}:${mpoint}"
+            else
+                SUBVOLUMES_LEFT_ALONE+=" ${mpoint//\\040/ }"
+                ewarn "Subvolume '${subvol}' (${mpoint}) is left alone: with a name or a place like this it cannot be put into the new system"
+            fi
         fi
 
         if [[ "${fstype}" == "swap" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]]; then
