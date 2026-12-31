@@ -312,8 +312,10 @@ screen_progress() {
     exec 2>&4
     exec 4>&-
 
+    local kept=""
+    if [[ -n "${KEPT_CONFIGURATION:-}" ]]; then kept="\n\nThe configuration.nix that was there before is kept as\n${KEPT_CONFIGURATION}"; fi
     dialog_msgbox "Complete" \
-        "NixOS has been installed successfully!\n\nRemove the installation media and reboot.\n\nLog file: ${LOG_FILE}"
+        "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}"
     return "${TUI_NEXT}"
 }
 

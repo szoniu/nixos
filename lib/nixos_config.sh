@@ -2,9 +2,12 @@
 # nixos_config.sh — Generate /etc/nixos/configuration.nix from installer config
 source "${LIB_DIR}/protection.sh"
 
+# Where the configuration.nix lies that was there before, by its path in the new system
+KEPT_CONFIGURATION=""
+
 # generate_nixos_config — Build the full configuration.nix
 generate_nixos_config() {
-    local config_dir="${MOUNTPOINT}/etc/nixos" release
+    local config_dir="${MOUNTPOINT}/etc/nixos" release text kept
     # Before the file is opened: half of one would look like a configuration
     if ! release=$(nixpkgs_release); then
         if [[ "${DRY_RUN}" != "1" ]]; then
@@ -23,8 +26,37 @@ generate_nixos_config() {
         return 0
     fi
 
-    _write_configuration_nix "${release}" > "${config_dir}/configuration.nix"
+    text=$(_write_configuration_nix "${release}")
+    if ! kept=$(_replace_configuration "${config_dir}/configuration.nix" "${text}" 2>&1); then
+        eerror "${kept}"
+        die "configuration.nix could not be written: ${kept##*: }. What was there before is as it was. Put that right (a full disk needs some room) and run ./install.sh --resume."
+    fi
+    KEPT_CONFIGURATION="${kept#"${MOUNTPOINT}"}"
     einfo "configuration.nix generated"
+    if [[ -n "${KEPT_CONFIGURATION}" ]]; then einfo "The configuration.nix that was there is kept as ${KEPT_CONFIGURATION}"; fi
+}
+
+# _replace_configuration <file> <text> — Write the file, and keep the one that is there
+#
+# Its owner can have changed it, and nobody else has a copy (nixos#10). So it is never written
+# over: it gets a second name, and the new one, complete, is renamed to the first. A copy
+# made this way takes no room and is never half of one. Of a link it is the link itself:
+# what that leads to is in another place when seen from the live medium.
+# Prints the name of the copy when there is one, and the reason when it fails.
+_replace_configuration() {
+    local file="$1" new n=1
+    new=$(mktemp "${file%/*}/.configuration.nix.XXXXXX") || return 1
+    if ! { printf '%s\n' "$2" > "${new}" && chmod 644 "${new}"; }; then rm -f "${new}"; return 1; fi
+    if [[ ! -L "${file}" ]] && cmp -s "${new}" "${file}"; then rm -f "${new}"; return 0; fi
+
+    if [[ -L "${file}" || -s "${file}" ]]; then
+        while [[ -e "${file}.backup-${n}" || -L "${file}.backup-${n}" ]]; do (( n++ )); done
+        if ! ln -PT "${file}" "${file}.backup-${n}"; then rm -f "${new}"; return 1; fi
+        echo "${file}.backup-${n}"
+    fi
+    # Without this the new name can reach the disk before what is in the file
+    sync -f "${new}" 2>/dev/null || sync
+    if ! mv -fT "${new}" "${file}"; then rm -f "${new}"; return 1; fi
 }
 
 # run_nixos_generate_config — Let NixOS detect hardware
@@ -36,8 +68,12 @@ run_nixos_generate_config() {
         return 0
     fi
 
+    local template="${MOUNTPOINT}/etc/nixos/configuration.nix"
+    if [[ -e "${template}" || -L "${template}" ]]; then template=""; fi
     try "Generating hardware configuration" \
         nixos-generate-config --root "${MOUNTPOINT}"
+    # Where there was none it writes one of its own. Nobody needs a copy of that.
+    if [[ -n "${template}" ]]; then rm -f "${template}"; fi
 
     # Back up the generated hardware-configuration.nix
     if [[ -f "${MOUNTPOINT}/etc/nixos/hardware-configuration.nix" ]]; then
