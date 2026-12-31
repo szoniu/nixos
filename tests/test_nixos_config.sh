@@ -25,12 +25,12 @@ assert_not_contains() {
 echo "=== Test: configuration.nix (NVIDIA + Plasma) ==="
 HOSTNAME="testbox"; TIMEZONE="Europe/Warsaw"; LOCALE="en_US.UTF-8"; KEYMAP="us"
 GPU_VENDOR="nvidia"; GPU_DRIVER="nvidia"; GPU_NVIDIA_OPEN="yes"
-NIXOS_CHANNEL="nixos-24.11"; USERNAME="alice"; USER_GROUPS="wheel,networkmanager"
+USERNAME="alice"; USER_GROUPS="wheel,networkmanager"
 ENABLE_SSH="yes"; ENABLE_BLUETOOTH="yes"; ENABLE_PRINTING="yes"; ENABLE_FLATPAK="yes"
 ENCRYPTION="none"; WINDOWS_DETECTED=0; ESP_REUSE="no"; KERNEL_PACKAGE="default"
 DESKTOP_EXTRAS="firefox kdePackages.kate"; EXTRA_PACKAGES="neovim tmux"
 
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "Has hostname" 'hostName = "testbox"' "${output}"
 assert_contains "Has timezone" 'timeZone = "Europe/Warsaw"' "${output}"
 assert_contains "Has locale" 'defaultLocale = "en_US.UTF-8"' "${output}"
@@ -51,7 +51,7 @@ assert_contains "Has flatpak" "flatpak.enable = true" "${output}"
 assert_contains "Has firefox" "firefox" "${output}"
 assert_contains "Has neovim" "neovim" "${output}"
 assert_contains "Has flakes" "flakes" "${output}"
-assert_contains "Has stateVersion" "stateVersion" "${output}"
+assert_contains "Has stateVersion" 'system.stateVersion = "27.05";' "${output}"
 
 echo ""
 echo "=== Test: a machine with none of the optional devices ==="
@@ -63,7 +63,7 @@ output=$(
     unset ENABLE_FLATPAK ENABLE_HYPRLAND DESKTOP_EXTRAS EXTRA_PACKAGES
     ENABLE_SSH="no"; ENABLE_BLUETOOTH="no"; ENABLE_PRINTING="no"
     GPU_VENDOR="none"; GPU_DRIVER="none"; GPU_NVIDIA_OPEN="no"
-    _write_configuration_nix
+    _write_configuration_nix 27.05
 )
 rc=$?
 set -e
@@ -74,7 +74,7 @@ echo ""
 echo "=== Test: configuration.nix (AMD, no NVIDIA) ==="
 GPU_VENDOR="amd"; GPU_DRIVER="amdgpu"; GPU_NVIDIA_OPEN="no"
 ENABLE_SSH="no"; ENABLE_FLATPAK="no"
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "Has amdvlk" "amdvlk" "${output}"
 # Asercja celuje w REALNĄ konfigurację NVIDIA, nie w dowolne wystąpienie słowa.
 # Poprzednia wersja szukała gołego "nvidia" w całym wyjściu i łapała
@@ -89,9 +89,29 @@ echo "=== Test: LUKS config ==="
 ENCRYPTION="luks"; LUKS_PARTITION="/dev/sda2"
 # Mock get_uuid
 get_uuid() { echo "test-uuid-1234"; }
-output=$(_write_configuration_nix)
+output=$(_write_configuration_nix 27.05)
 assert_contains "Has LUKS" 'luks.devices' "${output}"
 assert_contains "Has LUKS UUID" "test-uuid-1234" "${output}"
+
+echo ""
+echo "=== Test: the release is that of the medium (nixos#7) ==="
+_same() { if [[ "$2" == "$3" ]]; then echo "  PASS: $1"; (( PASS++ )) || true; else echo "  FAIL: $1 — expected '$2', got '$3'"; (( FAIL++ )) || true; fi; }
+# _release <what nix-instantiate says about nixpkgs> — code and answer of nixpkgs_release
+_release() { ( V="$1"; nix-instantiate() { [[ -n "${V}" ]] && echo "${V}"; }; nixos-version() { echo "24.05.1.abc"; }; rc=0; out=$(nixpkgs_release) || rc=$?; echo "${rc}:${out}" ); }
+_same "the release" "0:27.05" "$(_release '"27.05"')"
+# The channel can have been changed on the medium, and nixos-install takes that one
+_same "…of the packages, not of the running system" "0:26.11" "$(_release '"26.11"')"
+_same "nothing, or something else" "1: 1: 1:" "$(_release "") $(_release '"27.051"') $(_release "error: file 'nixpkgs/lib' was not found")"
+# _generate <release of nixpkgs> <DRY_RUN> — the file, with a config of an older version
+_generate() {
+    ( MOUNTPOINT="$(mktemp -d)"; NIXOS_CHANNEL="nixos-24.11"; DRY_RUN="$2"; ENCRYPTION=none; nix-instantiate() { [[ -n "${V}" ]] && echo "\"${V}\""; }; V="$1"
+      ( generate_nixos_config ) > "${MOUNTPOINT}/out" 2>&1 && echo -n "went on " || echo -n "stopped "
+      if [[ -e "${MOUNTPOINT}/etc/nixos/configuration.nix" ]]; then grep -o 'stateVersion = .*' "${MOUNTPOINT}/etc/nixos/configuration.nix" || echo "a file without it"; else echo "no file, $(grep -c 'which NixOS release' "${MOUNTPOINT}/out" || true)"; fi
+      rm -rf "${MOUNTPOINT}" )
+}
+_same "written into the new system, whatever channel an older config names" 'went on stateVersion = "27.05";' "$(_generate 27.05 0)"
+_same "the medium does not say: stop with a reason, and write nothing" "stopped no file, 1" "$(_generate "" 0)"
+_same "a dry run on another system goes on" "went on no file, 1" "$(_generate "" 1)"
 
 rm -f "${LOG_FILE}"
 echo ""

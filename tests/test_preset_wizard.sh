@@ -32,6 +32,7 @@ source "${LIB_DIR}/preset.sh"
 source "${TUI_DIR}/preset_load.sh"
 source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/user_config.sh"
+source "${TUI_DIR}/flakes_select.sh"
 source "${TUI_DIR}/summary.sh"
 
 # Not /dev/mapper: this machine may have a cryptroot of its own
@@ -48,6 +49,27 @@ assert_eq() {
         echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"; (( FAIL++ )) || true
     fi
 }
+
+# ---------------------------------------------------------------------------
+echo "=== Flakes: samo pytanie, bez wyboru kanału (nixos#7) ==="
+# _flakes <USE_FLAKES> <odpowiedź, puste: Cancel> — kod ekranu, wartość po nim i zaznaczona pozycja
+_flakes() {
+    (
+        unset USE_FLAKES; if [[ -n "$1" ]]; then USE_FLAKES="$1"; fi; A="$2"; : > "${TEST_TMPDIR}/flakes"
+        dialog_radiolist() {
+            shift; while [[ $# -gt 0 ]]; do if [[ "$3" == on ]]; then echo "$1" >> "${TEST_TMPDIR}/flakes"; fi; shift 3; done
+            [[ -n "${A}" ]] && echo "${A}"
+        }
+        # Bez przycisku Cancel: pod whiptail nie byłoby drogi wstecz
+        dialog_yesno() { echo "tak/nie" >> "${TEST_TMPDIR}/flakes"; return 0; }
+        rc=0; screen_flakes_select >/dev/null 2>&1 || rc=$?
+        echo "${rc} ${USE_FLAKES-unset} $(paste -sd' ' "${TEST_TMPDIR}/flakes")"
+    )
+}
+assert_eq "domyślnie zaznaczone tak" "${TUI_NEXT} yes yes" "$(_flakes "" yes)"
+assert_eq "nie" "${TUI_NEXT} no yes" "$(_flakes "" no)"
+assert_eq "preset mówi nie: zaznaczone jest nie" "${TUI_NEXT} no no" "$(_flakes no no)"
+assert_eq "Cancel wraca, a wartość zostaje" "${TUI_BACK} yes yes|${TUI_BACK} no no" "$(_flakes yes "")|$(_flakes no "")"
 
 # ---------------------------------------------------------------------------
 echo "=== Przeskok presetu: ekran haseł, gdy brakuje konta ==="

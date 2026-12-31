@@ -19,7 +19,7 @@ screen_summary() {
 
     local s=""
     s+="=== Installation Summary ===\n\n"
-    s+="Channel:      ${NIXOS_CHANNEL:-${NIXOS_CHANNEL_STABLE}}\n"
+    s+="NixOS:        $(nixpkgs_release || echo "?") (from this medium)\n"
     s+="Flakes:       ${USE_FLAKES:-yes}\n"
     s+="Target disk:  ${TARGET_DISK:-?}\n"
     s+="Partitioning: ${PARTITION_SCHEME:-auto}\n"

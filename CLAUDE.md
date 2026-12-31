@@ -42,7 +42,7 @@ tui/
 ├── welcome.sh          — Prerequisites (root, UEFI, sieć, nixos-install)
 ├── preset_load.sh      — skip/file/browse
 ├── hw_detect.sh        — detect_all_hardware + summary
-├── channel_select.sh   — stable/unstable + flakes toggle
+├── flakes_select.sh    — flakes toggle
 ├── disk_select.sh      — dysk + scheme (auto/dual-boot/manual) + _shrink_wizard()
 ├── filesystem_select.sh — ext4/btrfs/xfs + LUKS encryption
 ├── swap_config.sh      — zram/partition/none
@@ -116,7 +116,7 @@ Ten moduł generuje `configuration.nix` z wyborów TUI. Składa się z:
 
 - Brak `lib/stage3.sh`, `lib/portage.sh`, `lib/kernel.sh`, `lib/bootloader.sh`, `lib/desktop.sh`, `lib/system.sh`, `lib/swap.sh`, `lib/chroot.sh` — NixOS to wszystko robi przez `configuration.nix` + `nixos-install`
 - Dodany `lib/nixos_config.sh` — generuje cały Nix config
-- Dodany `tui/channel_select.sh` — stable/unstable + flakes
+- Dodany `tui/flakes_select.sh` — pytanie o flakes. Kanału się nie wybiera: `nixos-install` bierze pakiety z `<nixpkgs>` nośnika i stamtąd jest też `system.stateVersion` (`nixpkgs_release`, nie `nixos-version`). Bez tego instalacja się zatrzymuje, a `--resume` nie rusza z nośnika starszego niż wersja na dysku (nixos#7)
 - Ekran filesystem ma LUKS encryption toggle
 - ESP montowany na `/boot` (nie `/efi`) — konwencja NixOS/systemd-boot
 - Brak init system choice — NixOS = systemd always
@@ -180,7 +180,7 @@ Checks: required variables, enum values (ENCRYPTION ∈ {none, luks}, FILESYSTEM
 ### Core CONFIG_VARS
 
 ```
-NIXOS_CHANNEL, USE_FLAKES, BOOTLOADER_TYPE
+USE_FLAKES, BOOTLOADER_TYPE
 TARGET_DISK, PARTITION_SCHEME, FILESYSTEM, BTRFS_SUBVOLUMES
 ENCRYPTION, LUKS_PARTITION
 SWAP_TYPE, SWAP_SIZE_MIB

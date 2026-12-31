@@ -69,7 +69,7 @@ _go() {
             # The real one unmounts what was left there; this is where it goes
             if [[ -n "${LEFT}" ]]; then rm -rf "${T}/old"; mv "${MOUNTPOINT}" "${T}/old"; mkdir "${MOUNTPOINT}"; LEFT=""; fi
         }
-        mount_filesystems() { local c; _t mount; for c in ${APPEARS:-}; do mkdir -p "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; touch "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/${c}"; done; }
+        mount_filesystems() { local c; _t mount; if [[ -n "${CONF:-}" ]]; then mkdir -p "${MOUNTPOINT}/etc/nixos"; echo "${CONF}" > "${MOUNTPOINT}/etc/nixos/configuration.nix"; fi; for c in ${APPEARS:-}; do mkdir -p "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; touch "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/${c}"; done; }
         lsblk() { case "$*" in "-nrpo NAME,FSTYPE "*) if [[ "${ON_DISK:-}" == broken ]]; then return 1; fi; echo "/dev/x"; echo "/dev/x2 ${ON_DISK:-ext4}" ;; "-nrpo NAME /dev/x2") echo /dev/x2 ;; "-nsrpo NAME,TYPE /dev/x"*) echo "/dev/x disk" ;; "-nsrpo NAME,TYPE"*) echo "/dev/y disk" ;; esac; }
         _mounted_root_device() {
             if [[ -n "${LEFT}" ]]; then echo "${LEFT}"; return 0; fi
@@ -85,7 +85,7 @@ _go() {
         dialog_inputbox() { echo "${TYPED:-}"; }
         journal_knows_more() { [[ -n "${DIRTY:-}" ]]; }; fstype_on() { echo "${2:-}"; }
         preflight_checks() { :; }
-        run_nixos_generate_config() { _t generate; }; generate_nixos_config() { :; }; run_nixos_install() { _t install; }
+        run_nixos_generate_config() { _t generate; }; generate_nixos_config() { [[ -z "${CONF:-}" ]] || _t config; }; run_nixos_install() { _t install; }
         set_nixos_passwords() { :; }; log_relocate_to_target() { :; }; sleep() { :; }; clear() { :; }
         dialog_infobox() { :; }; dialog_msgbox() { :; }
         dialog_yesno() { [[ "${answer}" == yes ]]; }
@@ -102,6 +102,9 @@ echo "=== --resume never partitions (nixos#5) ==="
 assert_eq "the disks checkpoint is there" "mount mount generate install" "$(_go resume disks "${R}" root yes)"
 assert_eq "it is missing, the installation is not" "mount mount generate install" "$(_go resume users "${R}" root yes)"
 assert_eq "no checkpoint that would prove anything: still only mounts" "mount mount generate install" "$(_go resume preflight "${R}" root yes)"
+# Another medium can have another release, and stateVersion must not follow it
+assert_eq "the configuration that is on the disk is not written again" "mount mount generate install" "$(_go resume "disks nixos_config" "${R}" root yes CONF=x)"
+assert_eq "…one that was cut off is" "mount mount generate config install" "$(_go resume disks "${R}" root yes CONF=x)"
 assert_eq "the partition cannot be mounted: stop" "mount STOP" "$(_go resume "disks users" "${R}" nothing yes)"
 assert_contains "…with a reason" "cannot be mounted" "$(cat "${T}/err")"
 # Dropping them would run every phase again over a finished system

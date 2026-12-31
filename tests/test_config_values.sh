@@ -106,6 +106,9 @@ assert_eq "quotes that hold the value together stay" "vim htop|vim htop" "$(echo
 # There the older version has "bluetooth" and "printing" among the packages. Nix knows no
 # such names, and nixos-install would stop on them with the disk already formatted.
 assert_eq "the same in EXTRA_PACKAGES: refused" "1 quiet before de" "$(_loads "EXTRA_PACKAGES='\"btop\" \"bluetooth\"'")"
+# The wizard no longer asks for a channel (nixos#7): files that still name one are loaded
+assert_eq "a file of an older version with NIXOS_CHANNEL: the rest is taken" "0 quiet before pl" "$(_loads "NIXOS_CHANNEL='nixos-24.11'")"
+assert_eq "…and it is not a setting any more" "unset yes" "$(_value NIXOS_CHANNEL) $(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
 # An empty copy would load as a config without a single setting in it. ulimit -f stands in
 # for the full disk.
 echo "HOSTNAME='box'" > "${F}"

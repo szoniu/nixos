@@ -46,6 +46,7 @@ Installation aborted. No changes were made to any disk."
     is_efi  || errors+=("Not booted in UEFI mode.")
     has_network || warnings+=("No network connectivity detected.")
     command -v nixos-install &>/dev/null || errors+=("nixos-install not found. Are you on a NixOS live ISO?")
+    local release; release=$(nixpkgs_release) || errors+=("No nixpkgs here to install NixOS from.")
 
     # Low-RAM warning
     local ram_mb
@@ -62,6 +63,7 @@ Installation aborted. No changes were made to any disk."
     is_efi 2>/dev/null && status_text+="  [OK] UEFI boot mode\n"
     has_network 2>/dev/null && status_text+="  [OK] Network connectivity\n"
     command -v nixos-install &>/dev/null && status_text+="  [OK] nixos-install available\n"
+    [[ -n "${release}" ]] && status_text+="  [OK] NixOS ${release}: what will be installed\n"
     status_text+="  [OK] Dialog backend: ${DIALOG_CMD:-unknown}\n"
 
     local w; for w in "${warnings[@]}"; do status_text+="\n  [!!] ${w}\n"; done

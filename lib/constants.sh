@@ -26,11 +26,6 @@ MAPPER_DIR="/dev/mapper"
 # Gum backend
 : "${GUM_VERSION:=0.17.0}"
 
-# NixOS channels
-# Update this when a new NixOS stable release is available
-readonly NIXOS_CHANNEL_STABLE="nixos-24.11"
-readonly NIXOS_CHANNEL_UNSTABLE="nixos-unstable"
-
 # Partition sizes (MiB)
 readonly ESP_SIZE_MIB=512
 readonly SWAP_DEFAULT_SIZE_MIB=4096
@@ -77,7 +72,6 @@ readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_SET USER_PASSWORD_SET)
 
 # Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
-    NIXOS_CHANNEL
     USE_FLAKES
     TARGET_DISK
     PARTITION_SCHEME

@@ -142,6 +142,19 @@ has_network() {
     ping -c 1 -W 3 cache.nixos.org &>/dev/null && return 0
     curl -fsSL --max-time 5 -o /dev/null https://cache.nixos.org/nix-cache-info &>/dev/null
 }
+# nixpkgs_release — Release of the NixOS that nixos-install would install: 27.05
+#
+# Out of <nixpkgs>, where nixos-install takes it from. nixos-version is about the running
+# system: not on every live system, and wrong after a change of the channel. Returns 1 when
+# there is none. No version is guessed then: nixos-install would not get anywhere either,
+# and with an old one the services would set their data up the old way (nixos#7).
+nixpkgs_release() {
+    local version
+    version=$(nix-instantiate --eval --expr '(import <nixpkgs/lib>).trivial.release' 2>/dev/null) || return 1
+    [[ "${version}" =~ ^\"([0-9]{2}\.[0-9]{2})\"$ ]] || return 1
+    echo "${BASH_REMATCH[1]}"
+}
+
 # is_supported_arch — hardwired for x86_64. The nixos-install path, x86_64 channel
 # and bundled x86_64 gum binary are x86_64-only. On aarch64/ARM (Surface Laptop 7 /
 # Snapdragon X, ARM laptops/SBCs) it would WIPE THE DISK then fail. NOT bypassable.
