@@ -64,7 +64,7 @@ data/                   — Static databases + bundled assets
 
 presets/                — desktop-nvidia.conf, desktop-amd.conf, desktop-intel-encrypted.conf
 hooks/                  — *.sh.example
-tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_timezone, test_validate
+tests/                  — shellcheck, test_checkpoint, test_config, test_disk, test_dualboot_partition, test_hybrid_gpu, test_infer_config, test_multiboot, test_nixos_config, test_peripherals, test_preset_wizard, test_resume, test_progress, test_resume_flow, test_luks_container, test_gum_keys, test_bundled_gum, test_preflight, test_shrink, test_validate
 ```
 
 ### lib/nixos_config.sh — najważniejszy moduł
