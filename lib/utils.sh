@@ -517,6 +517,7 @@ _installed_fstab() {
 }
 
 _infer_from_fstab() {
+    SUBVOLUMES_LEFT_ALONE=""     # where they were mounted; said before the installation goes on
     local mp="$1"
     local line dev mpoint fstype opts rest
     while IFS= read -r line; do
@@ -552,6 +553,7 @@ _infer_from_fstab() {
             if subvolume_fits "${subvol}"; then
                 BTRFS_SUBVOLUMES+=":${subvol}:${mpoint}"
             else
+                SUBVOLUMES_LEFT_ALONE+=" ${mpoint}"
                 ewarn "Subvolume '${subvol}' (${mpoint}) is left alone: with a name like this it cannot be put into the new system"
             fi
         fi

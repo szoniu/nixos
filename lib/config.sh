@@ -40,7 +40,8 @@ config_save() {
 # The file can be somebody else's preset and the installer runs as root, so the value
 # must be text and nothing else: what config_save writes ('…' and $'…'), "…" with
 # nothing to expand in it, or a plain word. Checking the name alone let
-# HOSTNAME="$(command)" through (void#40). Returns 1 when any line is not like that.
+# HOSTNAME="$(command)" through (void#40). Returns 1 when any line is not like that, 2 when
+# they could not be written.
 #
 # Blank means space and tab here, not [[:space:]]: to bash a CR is part of the word, so
 # after it "#" starts no comment. Comments are not passed on at all.
@@ -62,15 +63,16 @@ _config_plain_lines() {
             ewarn "Unknown variable at line ${line_num}: ${name} (skipping)"
         elif [[ "${line}" =~ ${assignment} ]]; then
             name="${BASH_REMATCH[2]}" text="${BASH_REMATCH[3]}"
-            # Older versions saved these with the quotes whiptail puts around every item.
+            # Older versions saved this list with the quotes whiptail puts around every item.
             # Taken out only of one '…': anywhere else they are what holds the value together.
-            if [[ "${name}" =~ ^(EXTRA_PACKAGES|DESKTOP_EXTRAS)$ && "${text}" == "${q}"*"${q}" && "${text//[^${q}]/}" == "${q}${q}" ]]; then
+            # Not out of EXTRA_PACKAGES: there they had features ("bluetooth") among the packages.
+            if [[ "${name}" == DESKTOP_EXTRAS && "${text}" == "${q}"*"${q}" && "${text//[^${q}]/}" == "${q}${q}" ]]; then
                 text="${text//\"/}"
             fi
             # A line that is missing is a setting nobody would miss before it is too late
             if ! printf '%s=%s\n' "${name}" "${text}"; then
                 eerror "Cannot write to ${TMPDIR:-/tmp}, is it full?"
-                return 1
+                return 2
             fi
         else
             eerror "Line ${line_num} of ${file}: the value of ${name} is not plain text. Write it on one line, in single quotes, without \$( ) and variables"
@@ -133,10 +135,13 @@ _config_values_fit() (
 )
 
 # config_is_safe <file> — Would config_load take it?
+#
+# Returns 2 when there was no room to look it through: that says nothing about the file.
 config_is_safe() {
     local plain rc=0
-    plain=$(mktemp "${TMPDIR:-/tmp}/config-check.XXXXXX") || return 1
-    _config_plain_lines "$1" > "${plain}" && _config_values_fit "${plain}" || rc=1
+    plain=$(mktemp "${TMPDIR:-/tmp}/config-check.XXXXXX") || return 2
+    _config_plain_lines "$1" > "${plain}" || rc=$?
+    if [[ ${rc} -eq 0 ]]; then _config_values_fit "${plain}" || rc=1; fi
     rm -f "${plain}"
     return "${rc}"
 }

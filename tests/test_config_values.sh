@@ -97,16 +97,21 @@ IGPU_BUS_ID=PCI:0:2:0
 GOOD
 # An older version kept the quotes whiptail puts around every item. Refused, an interrupted
 # installation would lose its settings, the hashes of the passwords among them.
-printf '%s\n' "TARGET_DISK='/dev/sda'" "DESKTOP_EXTRAS='\"firefox\" \"kate\"'" "EXTRA_PACKAGES='\"btop\" htop'" > "${F}"
+printf '%s\n' "TARGET_DISK='/dev/sda'" "DESKTOP_EXTRAS='\"firefox\" \"kate\"'" "EXTRA_PACKAGES='btop htop'" > "${F}"
 assert_eq "lists with the quotes of whiptail in them: loaded without" "firefox kate|btop htop" "$(_value DESKTOP_EXTRAS)|$(_value EXTRA_PACKAGES)"
 assert_eq "…and --resume does not call them damaged" "yes" "$(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
 # Without these "htop" would be a command
 assert_eq "quotes that hold the value together stay" "vim htop|vim htop" "$(echo 'EXTRA_PACKAGES="vim htop"' > "${F}"; _value EXTRA_PACKAGES)|$(echo "EXTRA_PACKAGES='vim'\" \"'htop'" > "${F}"; _value EXTRA_PACKAGES)"
+# There the older version has "bluetooth" and "printing" among the packages. Nix knows no
+# such names, and nixos-install would stop on them with the disk already formatted.
+assert_eq "the same in EXTRA_PACKAGES: refused" "1 quiet before de" "$(_loads "EXTRA_PACKAGES='\"btop\" \"bluetooth\"'")"
 # An empty copy would load as a config without a single setting in it. ulimit -f stands in
 # for the full disk.
 echo "HOSTNAME='box'" > "${F}"
 assert_eq "no room in /tmp: refused, not loaded as an empty one" "1 before" \
     "$( ( HOSTNAME=before LOG_FILE=/dev/null; trap '' XFSZ; ulimit -f 0; rc=0; config_load "${F}" >/dev/null 2>&1 || rc=$?; echo "${rc} ${HOSTNAME}" ) )"
+assert_eq "…and --resume is told that it is not the file" "2" \
+    "$( ( LOG_FILE=/dev/null; trap '' XFSZ; ulimit -f 0; rc=0; config_is_safe "${F}" >/dev/null 2>&1 || rc=$?; echo "${rc}" ) )"
 for _f in "${SCRIPT_DIR}"/presets/*.conf; do
     [[ -f "${_f}" ]] || continue
     assert_eq "the example $(basename "${_f}")" "0" "$( ( rc=0; config_load "${_f}" >/dev/null 2>&1 || rc=$?; echo "${rc}" ) )"
