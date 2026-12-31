@@ -103,9 +103,15 @@ assert_eq "lists with the quotes of whiptail in them: loaded without" "firefox k
 assert_eq "…and --resume does not call them damaged" "yes" "$(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
 # Without these "htop" would be a command
 assert_eq "quotes that hold the value together stay" "vim htop|vim htop" "$(echo 'EXTRA_PACKAGES="vim htop"' > "${F}"; _value EXTRA_PACKAGES)|$(echo "EXTRA_PACKAGES='vim'\" \"'htop'" > "${F}"; _value EXTRA_PACKAGES)"
-# There the older version has "bluetooth" and "printing" among the packages. Nix knows no
-# such names, and nixos-install would stop on them with the disk already formatted.
-assert_eq "the same in EXTRA_PACKAGES: refused" "1 quiet before de" "$(_loads "EXTRA_PACKAGES='\"btop\" \"bluetooth\"'")"
+# There the older version has "bluetooth" among the packages, and says "no" to it in its own
+# setting (nixos#8). Nix knows no such package. A word somebody has typed has no quotes.
+printf '%s\n' "EXTRA_PACKAGES='\"btop\" \"bluetooth\" printing \"hyprland-ecosystem\" htop'" "ENABLE_BLUETOOTH='no'" "ENABLE_HYPRLAND='no'" "ENABLE_PRINTING='no'" "USERNAME='jan'" > "${F}"
+assert_eq "the same in EXTRA_PACKAGES: the packages stay there, what is none is turned on" "btop printing htop|yes yes no|jan" \
+    "$(_value EXTRA_PACKAGES)|$(_value ENABLE_BLUETOOTH) $(_value ENABLE_HYPRLAND) $(_value ENABLE_PRINTING)|$(_value USERNAME)"
+assert_eq "…and --resume does not lose the account with it" "yes" "$(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
+assert_eq "…only features: no package is left" "|yes" "$(echo "EXTRA_PACKAGES='\"bluetooth\"'" > "${F}"; _value EXTRA_PACKAGES)|$(_value ENABLE_BLUETOOTH)"
+assert_eq "…an option or a command in quotes is still refused" "1 quiet before de|1 quiet before de|1 quiet before de" \
+    "$(_loads "EXTRA_PACKAGES='\"vim\" \"-X\"'")|$(_loads "EXTRA_PACKAGES='\"\$(touch ${RAN})\"'")|$(_loads "EXTRA_PACKAGES='\"x]\$(touch ${RAN})\"'")"
 # The wizard no longer asks for a channel (nixos#7): files that still name one are loaded
 assert_eq "a file of an older version with NIXOS_CHANNEL: the rest is taken" "0 quiet before pl" "$(_loads "NIXOS_CHANNEL='nixos-24.11'")"
 assert_eq "…and it is not a setting any more" "unset yes" "$(_value NIXOS_CHANNEL) $(config_is_safe "${F}" 2>/dev/null && echo yes || echo no)"
@@ -168,6 +174,18 @@ assert_eq "…and one that is named, whoever wrote it" "0 1" "$(_install 4321 --
 # Somebody could put it there between the check and the reading
 assert_eq "one that is not there: stopped by the check, not by the reading" "stopped" \
     "$( ( CONFIG_FILE="${T}/none"; require_own_config; echo "went on" ) 2>/dev/null || echo stopped)"
+
+echo "=== Features on the list of packages ==="
+source "${TUI_DIR}/extra_packages.sh"
+# _chosen <items> — the packages, and what has been turned on
+_chosen() {
+    ( unset EXTRA_PACKAGES; dialog_checklist() { echo "$C"; }; dialog_inputbox() { echo "$3"; }; C="$1"
+      screen_extra_packages >/dev/null 2>&1 || true
+      echo "${EXTRA_PACKAGES}|$(for v in HYPRLAND FLATPAK PRINTING BLUETOOTH FINGERPRINT THUNDERBOLT SENSORS WWAN ASUSCTL; do n="ENABLE_${v}"; if [[ "${!n}" == yes ]]; then echo "${v}"; fi; done | paste -sd' ')" )
+}
+assert_eq "a package is a package, a feature is turned on" "btop fd|BLUETOOTH" "$(_chosen "btop bluetooth fd")"
+assert_eq "every one of them" "|HYPRLAND FLATPAK PRINTING BLUETOOTH FINGERPRINT THUNDERBOLT SENSORS WWAN ASUSCTL" \
+    "$(_chosen "hyprland-ecosystem flatpak printing bluetooth fprintd bolt iio-sensor-proxy modemmanager asusctl")"
 
 echo "=== The preset screen ==="
 # _screen <line> — the screen with that preset: its answer, HOSTNAME, the title of the window

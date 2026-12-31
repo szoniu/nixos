@@ -71,6 +71,19 @@ readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@nix:/nix:@var-log:/var/log:@
 readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_SET USER_PASSWORD_SET)
 
 # Configuration variable names (for save/load)
+# Items on the list of extra packages that are no packages, and what each of them turns on
+declare -gA EXTRA_FEATURES=(
+    [hyprland-ecosystem]=ENABLE_HYPRLAND
+    [flatpak]=ENABLE_FLATPAK
+    [printing]=ENABLE_PRINTING
+    [bluetooth]=ENABLE_BLUETOOTH
+    [fprintd]=ENABLE_FINGERPRINT
+    [bolt]=ENABLE_THUNDERBOLT
+    [iio-sensor-proxy]=ENABLE_SENSORS
+    [modemmanager]=ENABLE_WWAN
+    [asusctl]=ENABLE_ASUSCTL
+)
+
 readonly -a CONFIG_VARS=(
     USE_FLAKES
     TARGET_DISK

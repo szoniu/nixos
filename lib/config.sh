@@ -35,6 +35,15 @@ config_save() {
     einfo "Configuration saved to ${file}"
 }
 
+# _put_plain_line <name> <text> — One line of the copy that gets sourced
+#
+# One that is missing is a setting nobody would miss before it is too late.
+_put_plain_line() {
+    if printf '%s=%s\n' "$1" "$2"; then return 0; fi
+    eerror "Cannot write to ${TMPDIR:-/tmp}, is it full?"
+    return 2
+}
+
 # _config_plain_lines <file> — Its assignments to known variables, safe to source
 #
 # The file can be somebody else's preset and the installer runs as root, so the value
@@ -46,7 +55,8 @@ config_save() {
 # Blank means space and tab here, not [[:space:]]: to bash a CR is part of the word, so
 # after it "#" starts no comment. Comments are not passed on at all.
 _config_plain_lines() {
-    local file="$1" line name text bad=0 line_num=0
+    local file="$1" line name text rest item bad=0 line_num=0
+    local -a features=()
     local q="'" value assignment
     value="([[:alnum:]_@%+=:,./^-]|\\\\${q}|${q}[^${q}]*${q}|[\$]${q}([^${q}\\\\]|\\\\.)*${q}|\"[^\"\$\`\\\\]*\")*"
     assignment="^[ "$'\t'"]*(export[ "$'\t'"]+)?([A-Z_][A-Z0-9_]*)=(${value})([ "$'\t'"]+#.*)?[ "$'\t'"]*\$"
@@ -63,22 +73,29 @@ _config_plain_lines() {
             ewarn "Unknown variable at line ${line_num}: ${name} (skipping)"
         elif [[ "${line}" =~ ${assignment} ]]; then
             name="${BASH_REMATCH[2]}" text="${BASH_REMATCH[3]}"
-            # Older versions saved this list with the quotes whiptail puts around every item.
+            # Older versions saved these lists with the quotes whiptail puts around every item.
             # Taken out only of one '…': anywhere else they are what holds the value together.
-            # Not out of EXTRA_PACKAGES: there they had features ("bluetooth") among the packages.
-            if [[ "${name}" == DESKTOP_EXTRAS && "${text}" == "${q}"*"${q}" && "${text//[^${q}]/}" == "${q}${q}" ]]; then
-                text="${text//\"/}"
+            if [[ "${name}" =~ ^(EXTRA_PACKAGES|DESKTOP_EXTRAS)$ && "${text}" == "${q}"*'"'*"${q}" && "${text//[^${q}]/}" == "${q}${q}" ]]; then
+                rest="${text:1:-1} " text=""
+                while [[ -n "${rest}" ]]; do
+                    item="${rest%% *}" rest="${rest#* }"
+                    # They did not know the features in quotes either, and kept them as packages
+                    if [[ "${name}" == EXTRA_PACKAGES && "${item}" =~ ^\"([a-z-]+)\"$ && -n "${EXTRA_FEATURES[${BASH_REMATCH[1]}]:-}" ]]; then
+                        features+=("${EXTRA_FEATURES[${BASH_REMATCH[1]}]}")
+                    elif [[ -n "${item}" ]]; then
+                        text+="${text:+ }${item//\"/}"
+                    fi
+                done
+                text="${q}${text}${q}"
             fi
-            # A line that is missing is a setting nobody would miss before it is too late
-            if ! printf '%s=%s\n' "${name}" "${text}"; then
-                eerror "Cannot write to ${TMPDIR:-/tmp}, is it full?"
-                return 2
-            fi
+            _put_plain_line "${name}" "${text}" || return 2
         else
             eerror "Line ${line_num} of ${file}: the value of ${name} is not plain text. Write it on one line, in single quotes, without \$( ) and variables"
             bad=1
         fi
     done < "${file}"
+    # At the end, to win over the "no" that was saved for them
+    for name in "${features[@]}"; do _put_plain_line "${name}" "'yes'" || return 2; done
     return "${bad}"
 }
 

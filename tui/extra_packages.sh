@@ -60,18 +60,11 @@ screen_extra_packages() {
 
     local pkg
     for pkg in ${selected}; do
-        case "${pkg}" in
-            hyprland-ecosystem) ENABLE_HYPRLAND="yes" ;;
-            flatpak)           ENABLE_FLATPAK="yes" ;;
-            printing)          ENABLE_PRINTING="yes" ;;
-            bluetooth)         ENABLE_BLUETOOTH="yes" ;;
-            fprintd)           ENABLE_FINGERPRINT="yes" ;;
-            bolt)              ENABLE_THUNDERBOLT="yes" ;;
-            iio-sensor-proxy)  ENABLE_SENSORS="yes" ;;
-            modemmanager)      ENABLE_WWAN="yes" ;;
-            asusctl)           ENABLE_ASUSCTL="yes" ;;
-            *)                 extra_pkgs+=("${pkg}") ;;
-        esac
+        if [[ -n "${EXTRA_FEATURES[${pkg}]:-}" ]]; then
+            printf -v "${EXTRA_FEATURES[${pkg}]}" '%s' "yes"
+        else
+            extra_pkgs+=("${pkg}")
+        fi
     done
 
     # Free-form extra packages input

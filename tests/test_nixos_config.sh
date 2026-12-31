@@ -113,6 +113,17 @@ _same "written into the new system, whatever channel an older config names" 'wen
 _same "the medium does not say: stop with a reason, and write nothing" "stopped no file, 1" "$(_generate "" 0)"
 _same "a dry run on another system goes on" "went on no file, 1" "$(_generate "" 1)"
 
+echo ""
+echo "=== Test: what was written now is not written again by --resume (nixos#8) ==="
+# The groups of the user are in quotes, one on a line, just like the packages of an older version
+_again() {
+    ( MOUNTPOINT="$(mktemp -d)"; CHECKPOINT_DIR="${MOUNTPOINT}/cp"; mkdir -p "${MOUNTPOINT}/etc/nixos" "${CHECKPOINT_DIR}"; ENCRYPTION=none; ENABLE_HYPRLAND=yes; EXTRA_PACKAGES="$1"
+      _write_configuration_nix 27.05 > "${MOUNTPOINT}/etc/nixos/configuration.nix"
+      if checkpoint_validate nixos_config; then echo "stays, $(grep -c '^ *"wheel"$' "${MOUNTPOINT}/etc/nixos/configuration.nix") group"; else echo "again"; fi; rm -rf "${MOUNTPOINT}" )
+}
+_same "a good one stays" "stays, 1 group" "$(_again "btop htop")"
+_same "…one with a package in quotes does not" "again" "$(_again '"btop" htop')"
+
 rm -f "${LOG_FILE}"
 echo ""
 echo "=== Results: Passed: ${PASS}, Failed: ${FAIL} ==="
