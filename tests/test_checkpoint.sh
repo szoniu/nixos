@@ -88,9 +88,12 @@ assert_eq "…but it is, when nixos-install was only skipped" "again" "$(_conf '
 # Of a link into the home directory nothing can be said from here: that is another /home.
 # Under an installed system it stays, without one nixos-install would not find the file (nixos#10)
 _link() { ( rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}/etc/nixos"; ln -s /gone/c.nix "${MOUNTPOINT}/etc/nixos/configuration.nix"; USERNAME=jan
+    CHECKPOINT_DIR="${TEST_TMPDIR}/cp5"; rm -rf "${CHECKPOINT_DIR}"; mkdir -p "${CHECKPOINT_DIR}"; if [[ -n "${1:-}" ]]; then touch "${CHECKPOINT_DIR}/$1"; fi
     if [[ -n "${MARK:-}" ]]; then touch "${MOUNTPOINT}/etc/NIXOS"; fi; if checkpoint_validate nixos_config; then echo "done"; else echo "again"; fi ); }
-assert_eq "a link: stays under an installed system, is written again before that" "done again" "$(MARK=1 _link) $(_link)"
-assert_eq "…and after the wizard" "again" "$(RESUME_ANSWERED=1 MARK=1 _link)"
+assert_eq "a link: stays under an installed system, is written again before that" "done again" "$(MARK=1 _link nixos_install) $(_link)"
+# nixos-install writes /etc/NIXOS before the bootloader, and can still fail there
+assert_eq "…also when nixos-install has only got as far as the bootloader, or was skipped" "again again" "$(MARK=1 _link) $(_link nixos_install)"
+assert_eq "…and after the wizard" "again" "$(RESUME_ANSWERED=1 MARK=1 _link nixos_install)"
 rm -rf "${MOUNTPOINT}"
 
 echo ""

@@ -198,7 +198,8 @@ _to_the_end() {
     ) 2>/dev/null | sed -n '/^BOX Complete/,$p' || true
 }
 _fresh; echo "mine" > "${F}"
-assert_contains "with a copy: its path" "/etc/nixos/configuration.nix.backup-1" "$(_to_the_end)"
+assert_contains "with a copy: what it is, its path, and that the changes are only there" \
+    'is kept as\n/etc/nixos/configuration.nix.backup-1\nWhat you have changed in it is not in the new one.' "$(_to_the_end)"
 _fresh; HOSTNAME=box; _write_configuration_nix 27.05 > "${F}"
 out=$(_to_the_end)
 assert_eq "without one: not a word" "1 0" "$(grep -c Complete <<< "${out}") $(grep -c backup <<< "${out}" || true)"
@@ -207,6 +208,14 @@ _fresh; echo "mine" > "${F}"
 assert_eq "nixos-install fails after that: no last window yet" "" "$(_to_the_end box 'run_nixos_install() { exit 1; }')"
 assert_contains "…it comes with the next --resume, and still says where the copy is" "/etc/nixos/configuration.nix.backup-1" "$(_to_the_end)"
 assert_eq "…which is the only one" "configuration.nix configuration.nix.backup-1 hardware-configuration.nix" "$(_names)"
+for cut in ln sync mv; do
+    _fresh; echo "mine" > "${F}"
+    # The settings are saved with sync and mv as well
+    { _to_the_end box "${cut}() { command ${cut} \"\$@\"; if [[ \"\$*\" == *configuration.nix* ]]; then kill -9 \$BASHPID; fi; }"; } > /dev/null 2>&1
+    assert_contains "…also when the power goes right after ${cut}" "/etc/nixos/configuration.nix.backup-1" "$(_to_the_end)"
+done
+_fresh; echo "mine" > "${F}"; _to_the_end box 'ln() { return 1; }' > /dev/null; rm "${F}"
+assert_eq "a copy that could not be made is not promised" "1 0" "$(_to_the_end > "${T}/box"; grep -c Complete "${T}/box") $(grep -c backup "${T}/box" || true)"
 _fresh; echo "mine" > "${F}"; _to_the_end one 'run_nixos_install() { exit 1; }' > /dev/null
 rm "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/nixos_config"
 assert_eq "written again in between: both copies" "backup-1 backup-2" "$(_to_the_end two | grep -o 'backup-[0-9]' | paste -sd' ' -)"

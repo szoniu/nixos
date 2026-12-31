@@ -363,12 +363,13 @@ checkpoint_validate() {
             [[ -f "${MOUNTPOINT}/etc/nixos/hardware-configuration.nix" ]] ;;
         nixos_config)
             local conf="${MOUNTPOINT}/etc/nixos/configuration.nix"
-            [[ -f "${conf}" || -L "${conf}" ]] || return 1
+            # A link that leads nowhere from here stays only when nixos-install is through:
+            # it would not find the file either
+            [[ -f "${conf}" ]] || { [[ -L "${conf}" ]] && checkpoint_reached nixos_install; } || return 1
             # --resume without a config: what the summary of the wizard has shown gets written
             if [[ "${RESUME_ANSWERED:-0}" == "1" ]]; then return 1; fi
             # Under an installed system it stays; the checkpoint alone can be a skipped step
             if checkpoint_validate nixos_install; then return 0; fi
-            # A link that leads nowhere from here: nixos-install would not find the file either
             [[ -f "${conf}" ]] || return 1
             # An older version under whiptail wrote the packages with quotes. To Nix that is
             # text, and nixos-install would stop on it with every --resume. Without the user in

@@ -29,13 +29,7 @@ generate_nixos_config() {
         die "configuration.nix could not be written: ${kept##*: }. What was there before is as it was. Put that right (a full disk needs some room) and run ./install.sh --resume."
     fi
     einfo "configuration.nix generated"
-    if [[ -n "${kept}" ]]; then
-        kept="/etc/nixos/${kept##*/}"
-        einfo "The configuration.nix that was there is kept as ${kept}"
-        # For the last window, which can be that of a later --resume
-        mkdir -p "${CHECKPOINT_DIR}"
-        echo "${kept}" >> "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" || true
-    fi
+    if [[ -n "${kept}" ]]; then einfo "The configuration.nix that was there is kept as ${kept}"; fi
 }
 
 # _replace_configuration <file> <text> — Write the file, and keep the one that is there
@@ -44,17 +38,21 @@ generate_nixos_config() {
 # over: it gets a second name, and the new one, complete, is renamed to the first. A copy
 # made this way takes no room and is never half of one. Of a link it is the link itself:
 # what that leads to is in another place when seen from the live medium.
-# Prints the name of the copy when there is one, and the reason when it fails.
+# Prints where the copy is when there is one, and the reason when it fails.
 _replace_configuration() {
-    local file="$1" new n=1
+    local file="$1" new kept n=1
     new=$(mktemp "${file%/*}/.configuration.nix.XXXXXX") || return 1
     if ! { printf '%s\n' "$2" > "${new}" && chmod 644 "${new}"; }; then rm -f "${new}"; return 1; fi
     if [[ ! -L "${file}" ]] && cmp -s "${new}" "${file}"; then rm -f "${new}"; return 0; fi
 
     if [[ -L "${file}" || -s "${file}" ]]; then
         while [[ -e "${file}.backup-${n}" || -L "${file}.backup-${n}" ]]; do (( n++ )); done
-        if ! ln -PT "${file}" "${file}.backup-${n}"; then rm -f "${new}"; return 1; fi
-        echo "${file}.backup-${n}"
+        kept="/etc/nixos/${file##*/}.backup-${n}"
+        # For the last window, which can be that of a later --resume. Written down first: that
+        # one finds the new file in place, and would know of no copy.
+        if ! { mkdir -p "${CHECKPOINT_DIR}" && echo "${kept}" >> "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" &&
+               ln -PT "${file}" "${file}.backup-${n}"; }; then rm -f "${new}"; return 1; fi
+        echo "${kept}"
     fi
     # Without this the new name can reach the disk before what is in the file
     if ! { sync -f "${new}" && mv -fT "${new}" "${file}"; }; then rm -f "${new}"; return 1; fi

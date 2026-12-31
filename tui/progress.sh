@@ -312,9 +312,13 @@ screen_progress() {
     exec 2>&4
     exec 4>&-
 
-    local kept=""
-    if [[ -s "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" ]]; then
-        kept="\n\nThe configuration.nix that was there before is kept as\n$(cat "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}")\nWhat you have changed in it is not in the new one."
+    local kept="" path
+    # Written down before the copy is made, so it can be missing, or be there twice
+    while IFS= read -r path; do
+        if [[ -e "${MOUNTPOINT}${path}" || -L "${MOUNTPOINT}${path}" ]]; then kept+="${path}\n"; fi
+    done < <(sort -u "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" 2>/dev/null || true)
+    if [[ -n "${kept}" ]]; then
+        kept="\n\nThe configuration.nix that was there before is kept as\n${kept}What you have changed in it is not in the new one."
     fi
     dialog_msgbox "Complete" \
         "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}"
