@@ -589,6 +589,7 @@ _infer_from_keymap() {
     local mp="$1"
     if [[ -f "${mp}/etc/vconsole.conf" && ! -L "${mp}/etc/vconsole.conf" ]]; then
         local km; km=$(sed -n "s/^KEYMAP=[\"']*\([^\"']*\).*/\1/p; T; q" "${mp}/etc/vconsole.conf") || true
+        km="${km%%[[:space:]]*}"
         [[ -n "${km}" ]] && { KEYMAP="${km}"; export KEYMAP; }
     fi
 }
@@ -638,6 +639,27 @@ _infer_all() {
     return 0
 }
 
+# _drop_unfit_values — Forget what was read off the disk and no config could hold
+#
+# Whoever had the disk can have written these files, and the values go into
+# configuration.nix, just like those from a config. So they pass the same check.
+# Only what has a default: without the layout or a partition the installation would go on
+# somewhere else. Those stay, and whoever uses them stops.
+_drop_unfit_values() {
+    local var plain full="Cannot write to ${TMPDIR:-/tmp}, is it full? ${RESUME_CHANGED:-Nothing was changed.}"
+    plain=$(mktemp "${TMPDIR:-/tmp}/config-check.XXXXXX") || die "${full}"
+    for var in HOSTNAME LOCALE TIMEZONE KEYMAP; do
+        if [[ -z "${!var+x}" ]]; then continue; fi
+        # An empty file would pass
+        if ! printf '%s=%s\n' "${var}" "${!var@Q}" > "${plain}"; then rm -f "${plain}"; die "${full}"; fi
+        if ! _config_values_fit "${plain}" >/dev/null 2>&1; then
+            ewarn "${var}: what the installed system says is not a plain value, so it is not used"
+            unset "${var}"
+        fi
+    done
+    rm -f "${plain}"
+}
+
 # infer_config_from_partition — Read config from an installed system's files
 # Usage: infer_config_from_partition /dev/sdX2 ext4
 # Returns: 0 = sufficient config inferred, 1 = insufficient
@@ -649,6 +671,7 @@ infer_config_from_partition() {
     FILESYSTEM="${fstype}"
 
     with_installed_root "${part}" "${fstype}" _infer_all || true
+    _drop_unfit_values
 
     # crypttab may not be there yet, or may not name the partition. An open
     # container under the root does.
