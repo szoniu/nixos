@@ -313,7 +313,9 @@ screen_progress() {
     exec 4>&-
 
     local kept=""
-    if [[ -n "${KEPT_CONFIGURATION:-}" ]]; then kept="\n\nThe configuration.nix that was there before is kept as\n${KEPT_CONFIGURATION}"; fi
+    if [[ -s "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" ]]; then
+        kept="\n\nThe configuration.nix that was there before is kept as\n$(cat "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}")\nWhat you have changed in it is not in the new one."
+    fi
     dialog_msgbox "Complete" \
         "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}"
     return "${TUI_NEXT}"

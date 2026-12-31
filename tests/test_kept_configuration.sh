@@ -90,6 +90,19 @@ _fresh; echo "# mine" > "${F}"; run_nixos_generate_config 2>/dev/null; _write bo
 assert_eq "…but a file that was there before it is" "# mine" "$(cat "${F}.backup-1")"
 _fresh; ln -s /gone/configuration.nix "${F}"; run_nixos_generate_config 2>/dev/null; _write box
 assert_eq "…also a link that leads nowhere on the live medium" "/gone/configuration.nix" "$(readlink "${F}.backup-1")"
+# It fails, and the user puts a file there from the shell the menu offers.
+# _from_the_shell <does it go well after that: yes|no> — "no": the next answer is "continue"
+_from_the_shell() {
+    _fresh
+    ( NON_INTERACTIVE=0 DIALOG_CMD=true WELL=no THEN="$1"; echo shell > "${T}/answers"
+      nixos-generate-config() { [[ "${WELL}" == yes ]] || return 1; [[ -e "${F}" ]] || echo "# template" > "${F}"; }
+      dialog_menu() { cat "${T}/answers"; echo continue > "${T}/answers"; }
+      bash() { echo "# from the shell" > "${F}"; WELL="${THEN}"; }
+      run_nixos_generate_config ) > /dev/null 2>&1
+    _write box; cat "${F}.backup-1" 2>/dev/null || true
+}
+assert_eq "…and one written after the command has failed, before it goes well" "# from the shell" "$(_from_the_shell yes)"
+assert_eq "…or before it is skipped" "# from the shell" "$(_from_the_shell no)"
 
 echo "=== A link instead of a file ==="
 # To the installed system this is its own /home, here it is that of the live medium
@@ -104,6 +117,13 @@ assert_eq "a relative one: the same" "in my home|in my home" "$(cat "${MOUNTPOIN
 # Followed from the live medium, a link can lead to a file that only looks like ours
 _fresh; _write box; mv "${F}" "${T}/live/c.nix"; ln -s "${T}/live/c.nix" "${F}"
 _write box
+_fresh; mkdir "${D}/parts"; echo "mine" > "${D}/parts/default.nix"; ln -s parts "${F}"
+_write box
+assert_eq "one that leads to a directory: nothing is put into that" "box parts default.nix" "$(_host "${F}") $(readlink "${F}.backup-1") $(command ls -A "${D}/parts")"
+_fresh; mkdir -p "${MOUNTPOINT}/home/jan"; echo "mine" > "${F}"; ln "${F}" "${MOUNTPOINT}/home/jan/c.nix"
+_write box
+assert_eq "a second name of the same file somewhere else: not written over" "mine mine" "$(cat "${MOUNTPOINT}/home/jan/c.nix") $(cat "${F}.backup-1")"
+_fresh; _write box; mv "${F}" "${T}/live/c.nix"; ln -s "${T}/live/c.nix" "${F}"; _write box
 assert_eq "…also when it leads to just what would be written" "file ${T}/live/c.nix" "$([[ -L "${F}" ]] && echo link || echo file) $(readlink "${F}.backup-1")"
 
 echo "=== The name is taken ==="
@@ -130,6 +150,7 @@ for cut in mktemp chmod cmp ln sync mv; do
             if cmp -s "${f}" "${T}/mine"; then whole="whole"; elif [[ "${f}" == *.backup-* || "$(tail -1 "${f}")" != "}" ]]; then half="${f##*/}"; fi
         done
         assert_eq "${when} ${cut}: the user's file is there, no file is half written" "whole " "${whole} ${half}"
+        if [[ ${RC} -eq 0 ]]; then assert_eq "…it does not go on" "stopped" "went on"; fi
         _write box
         assert_eq "…and the next --resume ends well" "0 box yes" "${RC} $(_host "${F}") $(for f in "${F}".backup-*; do if cmp -s "${f}" "${T}/mine"; then echo yes; break; fi; done)"
     done
@@ -156,27 +177,39 @@ assert_eq "no room for another name" "1 mine untouched configuration.nix" "$(_st
 _stopped "${no_ln}" > /dev/null
 assert_contains "…it says why" "could not be written: No space left on device." "$(cat "${T}/out")"
 assert_eq "the new one cannot be put in place" "1 mine untouched" "$(_stopped 'mv() { echo "mv: no" >&2; return 1; }' | cut -d' ' -f1-3)"
+assert_eq "the new one does not get to the disk" "1 mine untouched" "$(_stopped 'sync() { echo "sync: error syncing: Input/output error" >&2; return 1; }' | cut -d' ' -f1-3)"
 _fresh; mkdir "${F}"; echo "x" > "${F}/default.nix"; _write box
 assert_eq "a directory by that name: stop, and it stays" "1 default.nix" "${RC} $(command ls -A "${F}")"
 
 echo "=== The last window says where it is ==="
-# _to_the_end — the real screen_progress of a --resume that writes configuration.nix again
+# _to_the_end [host name] [stubs] — the real screen_progress of a --resume. It starts with the
+# checkpoints that are on the disk, and configuration.nix is written again unless they say no
 _to_the_end() {
     (
-        MODE=resume ROOT_PARTITION=/dev/x2 TARGET_DISK=/dev/x HOSTNAME=box
-        rm -rf "${CHECKPOINT_DIR}"; mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/nixos_generate"
+        MODE=resume ROOT_PARTITION=/dev/x2 TARGET_DISK=/dev/x HOSTNAME="${1:-box}"
+        rm -rf "${CHECKPOINT_DIR}"; mkdir -p "${CHECKPOINT_DIR}" "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
+        cp -a "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/." "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/nixos_generate"
         echo hw > "${D}/hardware-configuration.nix"
         mount_filesystems() { :; }; _require_kept_disk() { :; }; mountpoint() { return 0; }; get_uuid() { echo x; }
         preflight_checks() { :; }; run_nixos_install() { :; }; set_nixos_passwords() { :; }
         log_relocate_to_target() { :; }; sleep() { :; }; clear() { :; }; dialog_infobox() { :; }
         dialog_msgbox() { echo "BOX $1: $2"; }
-        screen_progress
-    ) 2>/dev/null | grep '^BOX Complete' || true
+        eval "${2:-}"; screen_progress
+    ) 2>/dev/null | sed -n '/^BOX Complete/,$p' || true
 }
 _fresh; echo "mine" > "${F}"
 assert_contains "with a copy: its path" "/etc/nixos/configuration.nix.backup-1" "$(_to_the_end)"
 _fresh; HOSTNAME=box; _write_configuration_nix 27.05 > "${F}"
-assert_eq "without one: not a word" "1 0" "$(_to_the_end | grep -c Complete) $(_to_the_end | grep -c backup || true)"
+out=$(_to_the_end)
+assert_eq "without one: not a word" "1 0" "$(grep -c Complete <<< "${out}") $(grep -c backup <<< "${out}" || true)"
+# No network, say. The next --resume skips the phase that has made the copy
+_fresh; echo "mine" > "${F}"
+assert_eq "nixos-install fails after that: no last window yet" "" "$(_to_the_end box 'run_nixos_install() { exit 1; }')"
+assert_contains "…it comes with the next --resume, and still says where the copy is" "/etc/nixos/configuration.nix.backup-1" "$(_to_the_end)"
+assert_eq "…which is the only one" "configuration.nix configuration.nix.backup-1 hardware-configuration.nix" "$(_names)"
+_fresh; echo "mine" > "${F}"; _to_the_end one 'run_nixos_install() { exit 1; }' > /dev/null
+rm "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/nixos_config"
+assert_eq "written again in between: both copies" "backup-1 backup-2" "$(_to_the_end two | grep -o 'backup-[0-9]' | paste -sd' ' -)"
 
 echo ""
 echo "=== Results ==="

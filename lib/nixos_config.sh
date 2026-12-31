@@ -2,9 +2,6 @@
 # nixos_config.sh — Generate /etc/nixos/configuration.nix from installer config
 source "${LIB_DIR}/protection.sh"
 
-# Where the configuration.nix lies that was there before, by its path in the new system
-KEPT_CONFIGURATION=""
-
 # generate_nixos_config — Build the full configuration.nix
 generate_nixos_config() {
     local config_dir="${MOUNTPOINT}/etc/nixos" release text kept
@@ -31,9 +28,14 @@ generate_nixos_config() {
         eerror "${kept}"
         die "configuration.nix could not be written: ${kept##*: }. What was there before is as it was. Put that right (a full disk needs some room) and run ./install.sh --resume."
     fi
-    KEPT_CONFIGURATION="${kept#"${MOUNTPOINT}"}"
     einfo "configuration.nix generated"
-    if [[ -n "${KEPT_CONFIGURATION}" ]]; then einfo "The configuration.nix that was there is kept as ${KEPT_CONFIGURATION}"; fi
+    if [[ -n "${kept}" ]]; then
+        kept="/etc/nixos/${kept##*/}"
+        einfo "The configuration.nix that was there is kept as ${kept}"
+        # For the last window, which can be that of a later --resume
+        mkdir -p "${CHECKPOINT_DIR}"
+        echo "${kept}" >> "${CHECKPOINT_DIR}/${KEPT_CONFIGURATIONS}" || true
+    fi
 }
 
 # _replace_configuration <file> <text> — Write the file, and keep the one that is there
@@ -55,8 +57,18 @@ _replace_configuration() {
         echo "${file}.backup-${n}"
     fi
     # Without this the new name can reach the disk before what is in the file
-    sync -f "${new}" 2>/dev/null || sync
-    if ! mv -fT "${new}" "${file}"; then rm -f "${new}"; return 1; fi
+    if ! { sync -f "${new}" && mv -fT "${new}" "${file}"; }; then rm -f "${new}"; return 1; fi
+}
+
+# _generate_hardware_config — nixos-generate-config, without the configuration.nix it writes
+#
+# It writes one where there is none, and nobody needs a copy of that. Looked at anew with every
+# try: after a failure the user can have put a file there from the shell.
+_generate_hardware_config() {
+    local template="${MOUNTPOINT}/etc/nixos/configuration.nix"
+    if [[ -e "${template}" || -L "${template}" ]]; then template=""; fi
+    nixos-generate-config --root "${MOUNTPOINT}" || return
+    if [[ -n "${template}" ]]; then rm -f "${template}"; fi
 }
 
 # run_nixos_generate_config — Let NixOS detect hardware
@@ -68,12 +80,7 @@ run_nixos_generate_config() {
         return 0
     fi
 
-    local template="${MOUNTPOINT}/etc/nixos/configuration.nix"
-    if [[ -e "${template}" || -L "${template}" ]]; then template=""; fi
-    try "Generating hardware configuration" \
-        nixos-generate-config --root "${MOUNTPOINT}"
-    # Where there was none it writes one of its own. Nobody needs a copy of that.
-    if [[ -n "${template}" ]]; then rm -f "${template}"; fi
+    try "Generating hardware configuration" _generate_hardware_config
 
     # Back up the generated hardware-configuration.nix
     if [[ -f "${MOUNTPOINT}/etc/nixos/hardware-configuration.nix" ]]; then
