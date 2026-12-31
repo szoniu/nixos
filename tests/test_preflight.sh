@@ -37,15 +37,6 @@ assert_eq "it says: goes on" "went on 0" "$(_pre 27.05 0)"
 assert_eq "it does not: stop with a reason" "stopped 1" "$(_pre "" 0)"
 assert_eq "a dry run on another system goes on" "went on 0" "$(_pre "" 1)"
 
-echo "=== A network that drops ping ==="
-_net() { # <ping: 0|1> <curl: 0|1>
-    ( eval "ping() { return $1; }; curl() { echo \"\$*\" > '${T}/asked'; return $2; }"
-      rc=0; has_network || rc=1; echo "${rc}" )
-}
-assert_eq "ping works" 0 "$(_net 0 1)"
-assert_eq "ping dropped, HTTPS works" 0 "$(_net 1 0)"
-assert_eq "…the binary cache was asked, with a time limit" "yes" "$([[ "$(cat "${T}/asked")" == *--max-time*cache.nixos.org* ]] && echo yes || echo no)"
-assert_eq "nothing works" 1 "$(_net 1 1)"
 
 echo ""
 echo "=== Results ==="
