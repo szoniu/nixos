@@ -550,6 +550,30 @@ _inferred() {
 }
 assert_eq "still encrypted, and still one disk" "0 luks=luks on /dev/sdc2 disk=/dev/sdc auto" "$(_inferred)"
 
+echo "=== What is read off the disk is worth no more than a config from there ==="
+# _read_off <file under /etc> <its text> <variable> — the code, and what the variable is then
+_read_off() {
+    (
+        _reset; _disk sda sda1:vfat:E1 sda2:ext4:R1; _install sda2 "" 0
+        printf 'UUID=R1 / ext4 x 0 1\nUUID=E1 /boot vfat x 0 2\n' > "${DEV}/sda2/etc/fstab"
+        mkdir -p "${DEV}/sda2/etc/$(dirname "$1")"
+        if [[ "$2" == "-> "* ]]; then ln -s "${2#-> }" "${DEV}/sda2/etc/$1"; else printf '%s\n' "$2" > "${DEV}/sda2/etc/$1"; fi
+        unset "$3"; rc=0; ( infer_config_from_partition /dev/sda2 ext4 >/dev/null 2>&1; echo "0 ${!3-unset}" ) || echo "stopped"
+    )
+}
+assert_eq "a host name that is Nix code" "0 unset" "$(_read_off nixos/configuration.nix '  networking.hostName = "${builtins.storeDir}";' HOSTNAME)"
+assert_eq "…a time zone" "0 unset" "$(_read_off localtime '-> /etc/zoneinfo/x${y}' TIMEZONE)"
+assert_eq "…a keyboard" "0 unset" "$(_read_off vconsole.conf 'KEYMAP=pl${x}' KEYMAP)"
+assert_eq "good ones are taken" "0 box-1|0 Europe/Warsaw|0 pl" \
+    "$(_read_off nixos/configuration.nix '  networking.hostName = "box-1";' HOSTNAME)|$(_read_off localtime '-> /etc/zoneinfo/Europe/Warsaw' TIMEZONE)|$(_read_off vconsole.conf 'KEYMAP=pl' KEYMAP)"
+assert_eq "…up to the first space, the end of a line from Windows, a comment" "0 pl|0 pl|0 pl" \
+    "$(_read_off vconsole.conf 'KEYMAP=pl ' KEYMAP)|$(_read_off vconsole.conf $'KEYMAP="pl"\r' KEYMAP)|$(_read_off vconsole.conf 'KEYMAP=pl # x' KEYMAP)"
+# Without them the installation would go on with the default layout, or without its swap
+assert_eq "what says where things are is not dropped" "0 my\\040root:/:@srv:/srv|0 LABEL=sw" \
+    "$(_read_off fstab $'UUID=R1 / btrfs subvol=my\\040root 0 1\nUUID=E1 /boot vfat x 0 2\nUUID=R1 /srv btrfs subvol=@srv 0 2' BTRFS_SUBVOLUMES)|$(_read_off fstab $'UUID=R1 / ext4 x 0 1\nUUID=E1 /boot vfat x 0 2\nLABEL=sw none swap sw 0 0' SWAP_PARTITION)"
+assert_eq "no room in /tmp to look at them: stop, nothing is taken on trust" "stopped" \
+    "$( mktemp() { if [[ "$*" == *config-check* ]]; then return 1; fi; command mktemp "$@"; }; _read_off hostname box-1 HOSTNAME )"
+
 assert_eq "two paths that lead nowhere are not one device" "no" "$(same_device /no/such/a /no/such/b && echo yes || echo no)"
 
 echo "=== Checkpoints that failed validation do not come back from the disk ==="
