@@ -78,6 +78,8 @@ FSTAB
 echo "nixos-test" > "${local_root}/etc/hostname"
 ln -sf /usr/share/zoneinfo/Europe/Warsaw "${local_root}/etc/localtime"
 echo 'KEYMAP=pl' > "${local_root}/etc/vconsole.conf"
+mkdir -p "${local_root}/etc/nixos"
+printf '%s\n' '{' '  # users.users.nobody = {' '  users.users.${x} = {' '  users.users.jan_k-1 = {' '    isNormalUser = true;' '  };' '  users.users.second = {' '}' > "${local_root}/etc/nixos/configuration.nix"
 
 rc=0
 infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
@@ -92,6 +94,7 @@ assert_eq "SWAP_TYPE" "partition" "${SWAP_TYPE:-}"
 assert_eq "HOSTNAME" "nixos-test" "${HOSTNAME:-}"
 assert_eq "TIMEZONE" "Europe/Warsaw" "${TIMEZONE:-}"
 assert_eq "KEYMAP" "pl" "${KEYMAP:-}"
+assert_eq "USERNAME, for the wizard to start from" "jan_k-1" "${USERNAME:-}"
 assert_eq "PARTITION_SCHEME" "auto" "${PARTITION_SCHEME:-}"
 
 rm -rf "${ROOTS}"

@@ -161,8 +161,8 @@ run_configuration_wizard() {
     # --resume may have opened this wizard to fill in what it could not read. It
     # goes on with the installation it found only when that partition was kept;
     # any other choice is a new installation.
-    if [[ "${MODE}" == "resume" ]] && ! resuming_in_wizard; then
-        resume_abandon
+    if [[ "${MODE}" == "resume" ]]; then
+        if resuming_in_wizard; then RESUME_ANSWERED=1; else resume_abandon; fi
     fi
 
     config_save "${CONFIG_FILE}"
@@ -290,38 +290,23 @@ main() {
                     run_post_install
                     ;;
                 1)
-                    local infer_rc=0
-                    infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
+                    # Only checkpoints. The disk says where things are, but not who uses the system,
+                    # which desktop and which packages. Going on without asking, no password was
+                    # set, and nobody could log in to the finished system (nixos#9).
+                    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+                        die "The installation on ${RESUME_FOUND_PARTITION} was found, but no configuration that knows its user. ${RESUME_CHANGED:-Nothing was changed.} Run --resume without --non-interactive, it asks for the account."
+                    fi
+                    # The names of the partitions from the one it was found on: a clone of the disk
+                    # has the same UUIDs. The wizard starts from them.
+                    if infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}"; then _adopt_found_installation; fi
                     if [[ -n "${SUBVOLUMES_LEFT_ALONE:-}" ]]; then
                         not_looked_into+="\n\nThe name or the place of a subvolume cannot be written down. Nothing happens to it,\nbut it will not be mounted:${SUBVOLUMES_LEFT_ALONE}"
                     fi
-                    if [[ ${infer_rc} -eq 0 ]]; then
-                        SWAP_TYPE="${SWAP_TYPE:-zram}"   # not known: what the wizard offers first
-                        export SWAP_TYPE
-                        _adopt_found_installation
-                        local inferred_summary=""
-                        inferred_summary+="Partition: ${ROOT_PARTITION:-?}\n"
-                        inferred_summary+="Disk: ${TARGET_DISK:-?}\n"
-                        inferred_summary+="Filesystem: ${FILESYSTEM:-?}\n"
-                        inferred_summary+="ESP: ${ESP_PARTITION:-?}\n"
-                        inferred_summary+="Swap: ${SWAP_TYPE}\n"
-                        [[ -n "${HOSTNAME:-}" ]] && inferred_summary+="Hostname: ${HOSTNAME}\n"
-                        [[ -n "${TIMEZONE:-}" ]] && inferred_summary+="Timezone: ${TIMEZONE}\n"
-                        local completed_list="" cp_name
-                        for cp_name in "${CHECKPOINTS[@]}"; do
-                            if checkpoint_reached "${cp_name}"; then completed_list+="  - ${cp_name}\n"; fi
-                        done
-                        dialog_msgbox "Resume: Config Inferred" \
-                            "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).${not_looked_into}\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..." || true
-                        screen_progress
-                        run_post_install
-                    else
-                        dialog_msgbox "Resume: Partial Recovery" \
-                            "Found checkpoints but could not fully infer configuration.\nPlease complete the wizard.${not_looked_into}" || true
-                        run_configuration_wizard
-                        screen_progress
-                        run_post_install
-                    fi
+                    dialog_msgbox "Resume: Partial Recovery" \
+                        "Found checkpoints on ${RESUME_FOUND_PARTITION}, but no configuration that knows the user.\n\nPlease complete the wizard and choose the same disk.\nNo partition will be created or formatted. configuration.nix is written again\nfrom your answers, and nixos-install goes on with what is on the disk.${not_looked_into}" || true
+                    run_configuration_wizard
+                    screen_progress
+                    run_post_install
                     ;;
                 2)
                     # Not a reason to offer a new installation: --resume never gets

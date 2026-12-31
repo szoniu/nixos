@@ -200,8 +200,9 @@ Jeśli instalacja została przerwana (OOM kill, zawieszenie, utrata SSH, przerwa
 `--resume` automatycznie:
 1. Skanuje wszystkie partycje (ext4/btrfs/xfs) w poszukiwaniu danych z poprzedniej instalacji
 2. Odzyskuje checkpointy (informacje o ukończonych fazach) i plik konfiguracji
-3. Jeśli config nie przetrwał — próbuje go **odtworzyć z zainstalowanego systemu** (fstab, hostname, timezone, keymap, itp.)
-4. Pomija już ukończone fazy i kontynuuje od miejsca przerwania
+3. Pomija już ukończone fazy i kontynuuje od miejsca przerwania
+
+Jeśli config nie przetrwał albo nie ma w nim konta, `--resume` otwiera kreator. Partycje, hostname, timezone, keymap i nazwę użytkownika podpowiada z dysku, o resztę pyta. Potem zapisuje `configuration.nix` od nowa z Twoich odpowiedzi i jeszcze raz uruchamia `nixos-install`; tego, co już jest na dysku, nie pobiera drugi raz. **Ręczne zmiany w `configuration.nix` przepadają, więc najpierw skopiuj ten plik w inne miejsce.** Z `--non-interactive` instalator zatrzymuje się z komunikatem.
 
 Co przetrwało na dysku docelowym:
 - **Checkpointy** — pliki w `/tmp/nixos-installer-checkpoints/` na partycji docelowej

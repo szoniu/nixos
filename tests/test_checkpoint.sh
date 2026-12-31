@@ -76,6 +76,12 @@ assert_eq "one that Nix can read stays" "done" "$(_conf '    btop')"
 assert_eq "a package in quotes is text to Nix, and nixos-install stops on it every time: written again" "again" "$(_conf '    "btop"')"
 # Worked out from the disk the settings have no user, and this file is the last one that has
 assert_eq "…not with settings that do not know the user" "done" "$(WHO="" _conf '    "btop"')"
+assert_eq "…root alone, with a password, is one" "again" "$(WHO="" ROOT_PASSWORD_SET=yes _conf '    "btop"')"
+# --resume without a config has asked for everything in the wizard
+assert_eq "what the summary of the wizard has shown is written, not kept from before" "again again" "$(RESUME_ANSWERED=1 _conf '    btop') $(RESUME_ANSWERED=1 MARK=1 _conf '    btop')"
+# Another name typed there than the one installed: passwd would fail on it with every --resume
+_installed() { ( mkdir -p "${MOUNTPOINT}/etc"; touch "${MOUNTPOINT}/etc/NIXOS"; if checkpoint_validate nixos_install; then echo "done"; else echo "again"; fi ); }
+assert_eq "…and installed, or the account would not be there" "done again" "$(_installed) $(RESUME_ANSWERED=1 _installed)"
 assert_eq "…not under a system that is installed" "done" "$(MARK=1 _conf '    "btop"' nixos_install)"
 # "continue" after the error sets the checkpoint as well
 assert_eq "…but it is, when nixos-install was only skipped" "again" "$(_conf '    "btop"' nixos_install)"

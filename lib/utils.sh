@@ -363,15 +363,19 @@ checkpoint_validate() {
             [[ -f "${MOUNTPOINT}/etc/nixos/hardware-configuration.nix" ]] ;;
         nixos_config)
             [[ -f "${MOUNTPOINT}/etc/nixos/configuration.nix" ]] || return 1
+            # --resume without a config: what the summary of the wizard has shown gets written
+            if [[ "${RESUME_ANSWERED:-0}" == "1" ]]; then return 1; fi
+            # Under an installed system it stays; the checkpoint alone can be a skipped step
+            if checkpoint_validate nixos_install; then return 0; fi
             # An older version under whiptail wrote the packages with quotes. To Nix that is
             # text, and nixos-install would stop on it with every --resume. Without the user in
             # the settings it stays: written again, the system would have no account.
-            # Neither under an installed system; the checkpoint alone can be a skipped step.
-            if [[ -z "${USERNAME:-}" ]] || checkpoint_validate nixos_install; then return 0; fi
+            if [[ -z "${USERNAME:-}" && "${ROOT_PASSWORD_SET:-}" != "yes" ]]; then return 0; fi
             ! sed -n '/environment\.systemPackages/,/\];/p' "${MOUNTPOINT}/etc/nixos/configuration.nix" | \
                 grep -E '^ *"[^" ]+"$' >/dev/null ;;
         nixos_install)
-            [[ -f "${MOUNTPOINT}/etc/NIXOS" ]] ;;
+            # Installed again after those answers: without it the account in them would be missing
+            [[ "${RESUME_ANSWERED:-0}" != "1" && -f "${MOUNTPOINT}/etc/NIXOS" ]] ;;
         *)
             return 0 ;;
     esac
@@ -647,6 +651,13 @@ _infer_sufficient_config() {
     return 0
 }
 
+# _infer_from_users — The user in configuration.nix, for the wizard to start from
+_infer_from_users() {
+    local name
+    name=$(sed -n 's/^  users\.users\.\([A-Za-z0-9_][A-Za-z0-9_-]*\) = {.*/\1/p' "$1/etc/nixos/configuration.nix" 2>/dev/null | head -1) || true
+    if [[ -n "${name}" ]]; then USERNAME="${name}"; export USERNAME; fi
+}
+
 # _infer_all — Run every reader against one root directory
 _infer_all() {
     local mp="$1"
@@ -656,6 +667,7 @@ _infer_all() {
     _infer_from_timezone "${mp}"
     _infer_from_keymap "${mp}"
     _infer_encryption "${mp}"
+    _infer_from_users "${mp}"
     return 0
 }
 

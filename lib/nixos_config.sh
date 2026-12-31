@@ -149,6 +149,9 @@ run_nixos_install() {
 
     _refuse_older_medium
     _repair_interrupted_store
+    # nixos-install puts it back at the end. From an earlier time it would call this one done,
+    # also when it fails and is skipped.
+    rm -f "${MOUNTPOINT}/etc/NIXOS"
     try "Installing NixOS" nixos-install --root "${MOUNTPOINT}" --no-root-passwd
     _mend_kernels
 

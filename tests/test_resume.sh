@@ -141,7 +141,7 @@ _install() {
     mkdir -p "${root}/etc" "${root}${CHECKPOINT_DIR_SUFFIX}"
     for c in ${4:-preflight disks nixos_generate}; do touch "${root}${CHECKPOINT_DIR_SUFFIX}/${c}"; done
     if [[ "$3" == 1 ]]; then
-        printf "TARGET_DISK='/dev/sda'\nHOSTNAME='from-disk'\n" > "${root}${CONFIG_ON_TARGET}"
+        printf "TARGET_DISK='/dev/sda'\nHOSTNAME='from-disk'\nUSERNAME='jan'\n" > "${root}${CONFIG_ON_TARGET}"
         chmod 644 "${root}${CONFIG_ON_TARGET}"
     fi
 }
@@ -294,6 +294,14 @@ assert_eq "…with room it is taken" "0 /dev/sda2" "$(_resume)"
 # without the user (nixos#8).
 printf '%s\n' "TARGET_DISK='/dev/sda'" "USERNAME='jan'" "EXTRA_PACKAGES='\"btop\" \"bluetooth\"'" > "${DEV}/sda2${CONFIG_ON_TARGET}"
 assert_eq "a config with the quotes of whiptail is taken, with the user in it" "0 /dev/sda2 jan" "$(_resume) $( ( _resume >/dev/null; config_load "${CONFIG_FILE}" >/dev/null 2>&1; echo "${USERNAME:-}" ) )"
+
+# An earlier --resume could have saved what it had worked out, over the good one
+_reset; _disk sda sda2:ext4:R1; _install sda2 "" 1; sed -i '/^USERNAME/d' "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "a config that does not know the user is as good as none" "1 /dev/sda2" "$(_resume)"
+echo "USERNAME=''" >> "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "…nor one that has an empty name" "1 /dev/sda2" "$(_resume)"
+echo "ROOT_PASSWORD_SET='yes'" >> "${DEV}/sda2${CONFIG_ON_TARGET}"
+assert_eq "…but root with a password is somebody to log in as" "0 /dev/sda2" "$(_resume)"
 
 echo "=== Two interrupted installations ==="
 # Choosing another disk in the wizard of --resume leaves the first one on purpose

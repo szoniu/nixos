@@ -70,7 +70,6 @@ readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@nix:/nix:@var-log:/var/log:@
 # USER_PASSWORD_SET=yes the installer never asks for the user's password.
 readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_SET USER_PASSWORD_SET)
 
-# Configuration variable names (for save/load)
 # Items on the list of extra packages that are no packages, and what each of them turns on
 declare -gA EXTRA_FEATURES=(
     [hyprland-ecosystem]=ENABLE_HYPRLAND
@@ -84,6 +83,7 @@ declare -gA EXTRA_FEATURES=(
     [asusctl]=ENABLE_ASUSCTL
 )
 
+# Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
     USE_FLAKES
     TARGET_DISK

@@ -66,14 +66,24 @@ _main() {
         lsblk() { [[ \"\$1\" != -nsrpo ]] || echo \"\$(_partition_to_disk \"\${*: -1}\") disk\"; }
         cryptsetup() { return 4; }; dialog_msgbox() { return 1; }; run_wizard() { echo WIZARD; TARGET_DISK=\${WIZARD_DISK:-/dev/sdc}; ROOT_PARTITION=\${WIZARD_ROOT:-}; }; release_mountpoint() { :; }
         screen_progress() { echo \"SCHEME \${PARTITION_SCHEME:-} reuse=\${ESP_REUSE:-} windows=\${WINDOWS_DETECTED:-0} swap=\${SWAP_TYPE:-}\"; echo \"PROGRESS \${MODE} root=\${ROOT_PARTITION:-} esp=\${ESP_PARTITION:-} disk=\${TARGET_DISK} \$(command ls \"\${CHECKPOINT_DIR}\" 2>/dev/null) config=\$(grep -c ESP_PARTITION=./dev/sdb1 \"\${CONFIG_FILE}\")\"; }
-        run_post_install() { :; }; ${3:-} main" --resume || echo "CODE $?"
+        run_post_install() { :; }; ${3:-} main" --resume ${ARGS:-} || echo "CODE $?"
 }
 _progress() { grep -o 'PROGRESS.*' <<< "$1" || true; }
 # dialog_msgbox answers Esc all along: on a window that only informs it is no error
 out=$(_main 0 /dev/sdb2)
 assert_eq "config found: goes on with the names of today" "PROGRESS resume root=/dev/sdb2 esp=/dev/sdb1 disk=/dev/sdb disks config=1" "$(_progress "${out}")"
-out=$(_main 1 /dev/sdb2)
-assert_eq "config worked out: the same" "PROGRESS resume root=/dev/sdb2 esp=/dev/sdb1 disk=/dev/sdb disks config=1" "$(_progress "${out}")"
+# The disk does not say who uses the system. Going on without asking, no password was set,
+# and nobody could log in to the finished system (nixos#9).
+_asked() { grep -oE 'WIZARD|PROGRESS [a-z]* root=[^ ]*|ANSWERED.*' <<< "$1" | paste -sd' ' || true; }
+_answers='screen_progress() { echo "PROGRESS ${MODE} root=${ROOT_PARTITION:-}"; echo "ANSWERED ${RESUME_ANSWERED:-0}"; };'
+assert_eq "no config, the partitions are known: the wizard asks, then it goes on" "WIZARD PROGRESS resume root=/dev/sdb2 ANSWERED 1" \
+    "$(_asked "$(WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2 "${_answers}")")"
+# blkid gives the ESP of whichever disk comes first, and a clone has the same UUID
+assert_eq "…the partitions are those of the disk it was found on, not of its copy" "resume root=/dev/sdb2 esp=/dev/sdb1" \
+    "$(_progress "$(WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2)" | grep -o 'resume root=[^ ]* esp=[^ ]*')"
+out=$(ARGS=--non-interactive _main 1 /dev/sdb2)
+assert_eq "…nobody there to ask: stop" "CODE 1 " "$(grep -o 'CODE 1' <<< "${out}") $(_asked "${out}")"
+assert_contains "…with a reason" "without --non-interactive" "${out}"
 out=$(_main 0 /dev/sdb7)
 assert_contains "config of another partition: stop" "CODE 1" "${out}"
 assert_eq "…without going on" "" "$(_progress "${out}")"
@@ -87,6 +97,7 @@ assert_contains "wizard, that partition kept: still a resume" "PROGRESS resume r
 out=$(INFER_FAILS=1 _main 1 /dev/sdb2)
 assert_eq "wizard, another disk: a new installation without the old checkpoints" "PROGRESS full root= esp= disk=/dev/sdc" \
     "$(_progress "${out}" | sed 's/esp=[^ ]*/esp=/; s/  *config=.*//')"
+assert_eq "…the answers are answers about a new installation" "WIZARD PROGRESS full root= ANSWERED 0" "$(_asked "$(_main 1 /dev/sdb2 "${_answers}")")"
 # The one that could not be looked into can be the right one, so it is said where the
 # user is about to say yes
 _shows='RESUME_UNREADABLE=/dev/sda7; dialog_msgbox() { echo "BOX $2"; };'
@@ -101,12 +112,12 @@ assert_contains "…or filled in with the wizard" "cannot be mounted: /dev/sda7"
 # would have erased it, so this is a dual-boot; without that GRUB does not look for it.
 _scheme() { grep -o 'SCHEME.*' <<< "$1" || true; }
 _infers='infer_config_from_partition() { ROOT_PARTITION=/dev/sdb2 ESP_PARTITION=/dev/sdb1 TARGET_DISK=/dev/sdb; RESUME_HAS_CONFIG=0; _infer_partition_scheme; };'
-out=$(OSES="[/dev/sdb3]=Windows [/dev/sdb2]=Nixos" _main 1 /dev/sdb2 "${_infers}")
-assert_eq "worked out next to another system on the same disk: dual-boot" "SCHEME dual-boot reuse=yes windows=1 swap=zram" "$(_scheme "${out}")"
-out=$(OSES="[/dev/sdb2]=Nixos" _main 1 /dev/sdb2 "${_infers}")
-assert_eq "…the half-installed system is not another system" "SCHEME auto reuse= windows=0 swap=zram" "$(_scheme "${out}")"
-out=$(OSES="[/dev/sdc3]=Windows" _main 1 /dev/sdb2 "${_infers}")
-assert_eq "…and one on another disk says nothing about this one" "SCHEME auto reuse= windows=1 swap=zram" "$(_scheme "${out}")"
+out=$(OSES="[/dev/sdb3]=Windows [/dev/sdb2]=Nixos" WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2 "${_infers}")
+assert_eq "worked out next to another system on the same disk: dual-boot" "SCHEME dual-boot reuse=yes windows=1 swap=" "$(_scheme "${out}")"
+out=$(OSES="[/dev/sdb2]=Nixos" WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2 "${_infers}")
+assert_eq "…the half-installed system is not another system" "SCHEME auto reuse= windows=0 swap=" "$(_scheme "${out}")"
+out=$(OSES="[/dev/sdc3]=Windows" WIZARD_DISK=/dev/sdb WIZARD_ROOT=/dev/sdb2 _main 1 /dev/sdb2 "${_infers}")
+assert_eq "…and one on another disk says nothing about this one" "SCHEME auto reuse= windows=1 swap=" "$(_scheme "${out}")"
 rm -f "${CONFIG_FILE}"
 out=$(_main 2 "")
 assert_contains "nothing found: stop" "No interrupted installation was found" "${out}"
