@@ -2,6 +2,15 @@
 # utils.sh — Utility functions: try (interactive recovery), countdown, dependency checks
 source "${LIB_DIR}/protection.sh"
 
+# subvolume_fits <name, or a whole layout> — Can it be mounted and written down?
+#
+# It goes into the options of mount and into fstab, never into a shell. A double quote
+# starts a quoted part there, and a backslash an escape. nixos-generate-config puts it
+# between double quotes as it is, where ${ starts Nix code.
+subvolume_fits() {
+    [[ "$1" != *[\"\\\$[:cntrl:]]* ]]
+}
+
 # try — Execute a command with interactive recovery on failure
 # LIVE_OUTPUT=1 → show output on terminal via tee (for long-running phases)
 try() {
@@ -548,7 +557,12 @@ _infer_from_fstab() {
         # The other btrfs subvolumes
         if [[ "${fstype}" == "btrfs" && "${mpoint}" != "/" && -n "${BTRFS_SUBVOLUMES:-}" && \
               "${opts}" =~ subvol=/?([^,:]+) && "${mpoint}" == /* && "/${mpoint}/" != */../* && "${mpoint}" != *:* ]]; then
-            BTRFS_SUBVOLUMES+=":${BASH_REMATCH[1]//\\040/ }:${mpoint}"
+            local subvol="${BASH_REMATCH[1]//\\040/ }"
+            if subvolume_fits "${subvol}"; then
+                BTRFS_SUBVOLUMES+=":${subvol}:${mpoint}"
+            else
+                ewarn "Subvolume '${subvol}' (${mpoint}) is left alone: with a name like this it cannot be put into the new system"
+            fi
         fi
 
         if [[ "${fstype}" == "swap" && -n "${dev}" && ! "${dev}" =~ ^UUID= ]]; then
