@@ -134,6 +134,9 @@ check_dependencies() {
     return 0
 }
 
+is_efi()      { [[ -d /sys/firmware/efi ]]; }
+is_root()     { [[ "$(id -u)" -eq 0 ]]; }
+
 # has_network — Check basic network connectivity
 #
 # Ping is dropped in many networks. So port 443 of the server the installation needs: without
@@ -143,8 +146,7 @@ has_network() {
     ping -c 1 -W 3 nixos.org &>/dev/null && return 0
     ping -c 1 -W 3 cache.nixos.org &>/dev/null && return 0
     timeout 8 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' &>/dev/null && return 0
-    # With a proxy as the only way out neither gets through, and what downloads does
-    [[ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]] || return 1
+    # Through a proxy only what downloads gets out, and that has settings of its own for it
     curl -fsSL --max-time 5 -o /dev/null https://cache.nixos.org/nix-cache-info &>/dev/null
 }
 # nixpkgs_release — Release of the NixOS that nixos-install would install: 27.05
