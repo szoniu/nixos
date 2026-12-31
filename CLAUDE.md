@@ -263,6 +263,7 @@ bash tests/test_bundled_gum.sh     # Skąd jest uruchamiany gum: nowy katalog w 
 bash tests/test_preflight.sh       # Czego instalator wymaga od nośnika, sieć bez pinga
 bash tests/test_multiboot.sh       # Multi-OS serialize/deserialize
 bash tests/test_shrink.sh          # Partition shrink helpers
+bash tests/test_timezone.sh        # Strefa z kreatora: baza w /etc/zoneinfo, nie w /usr/share
 bash tests/test_dualboot_partition.sh # Dual-boot: formatowana tylko partycja utworzona przez sfdisk
 bash tests/test_preset_wizard.sh   # Kreator po presecie: przeskok, droga wstecz, pakiety, btrfs, czekanie po sfdisk
 ```
