@@ -172,6 +172,8 @@ When dual-boot selected and not enough free space, `_shrink_wizard()` in `tui/di
 - Safety: 1 GiB margin, minimum NIXOS_MIN_SIZE_MIB (10 GiB)
 - Helpers in `lib/disk.sh`: `disk_get_free_space_mib()` (uses `sfdisk --list-free`), `disk_plan_shrink()` (uses `sfdisk -N` for partition resize)
 
+- **The entry in the partition table is cut only after the filesystem has really become smaller** (void#47): `disk_plan_shrink` reads its size back after every resize, an action of the disk plan that failed cannot be skipped (`TRY_NO_CONTINUE=1` in `try`), and btrfs is told which device (`<devid>:<size>`), because a size alone is for its first one, which can be on another disk.
+- **Only a partition of the chosen disk is shrunk** (`_partition_number`): `/dev/md2` and `vg-root2` end in a digit too, and partition 2 would be cut.
 ### Config validation
 
 `validate_config()` in `lib/config.sh` — validates config BEFORE install. Called at entry to `screen_summary()`.
