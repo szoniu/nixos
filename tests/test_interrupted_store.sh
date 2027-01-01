@@ -65,6 +65,10 @@ assert_eq "…and all of it is still there" "1" "$(ls "${M}/nix/store" | wc -l |
 _fresh; rm "${M}${NEW_STORE_ON_TARGET}"
 assert_eq "a store kept from an earlier NixOS is never emptied" "${VERIFY}|nixos-install, store: 1 and database" "$(_KEEP_DISK=1 _install false)"
 assert_eq "…what is left to do is said at the end" "Repairing the Nix store" "$(cut -f2 "${SKIPPED_LOG}")"
+echo "something else" >> "${SKIPPED_LOG}"; _KEEP_DISK=1 _install false >/dev/null
+assert_eq "…once, however often it is tried" "1" "$(grep -c 'Repairing the Nix store' "${SKIPPED_LOG}")"
+_KEEP_DISK=1 _install true >/dev/null
+assert_eq "…and no more when it could be repaired after all" "something else" "$(cat "${SKIPPED_LOG}")"
 assert_eq "…and when nothing was interrupted it is not even read" "nixos-install, store: 1 and database" "$(_install false)"
 assert_eq "a new installation has nothing to check" "nixos-install, store: 0" "$(M="${T}/new" MOUNTPOINT="${T}/new" _install true)"
 assert_eq "…and marks the store it begins as its own" "yes" "$([[ -e "${T}/new${NEW_STORE_ON_TARGET}" ]] && echo yes || echo no)"

@@ -276,6 +276,8 @@ screen_progress() {
         _refuse_used_root
         _confirm_over_finished
         einfo "Starting fresh installation"
+        # Of an earlier try in this session, given up since
+        rm -f "${SKIPPED_LOG:-/tmp/nixos-installer-skipped.log}" 2>/dev/null || true
     else
         einfo "Resuming installation from previous progress"
     fi

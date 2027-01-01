@@ -106,6 +106,14 @@ skipped_step_record() {
     printf '%s\n' "${desc}" >> "${SKIPPED_LOG}" 2>/dev/null || true
 }
 
+# skipped_step_forget <opis> — krok jednak się udał, więc na końcu nie ma o czym mówić
+skipped_step_forget() {
+    local f="${SKIPPED_LOG:-/tmp/nixos-installer-skipped.log}" rest
+    [[ -s "${f}" ]] || return 0
+    rest=$(awk -F'\t' -v step="$1" '$1 != step && $2 != step' "${f}") || return 0
+    if [[ -n "${rest}" ]]; then printf '%s\n' "${rest}" > "${f}"; else : > "${f}"; fi
+}
+
 # skipped_steps_report — wypisz pominięte kroki. Zwraca 1, gdy coś pominięto,
 # żeby wywołujący mógł dorzucić to do finalnego komunikatu.
 skipped_steps_report() {
