@@ -376,11 +376,13 @@ _execute_phase() {
             maybe_exec 'after_preflight'
             ;;
         disks)
-            maybe_exec 'before_disks'
             # A missing 'disks' checkpoint does NOT mean an empty disk
             if [[ "${_KEEP_DISK}" == "1" ]]; then
                 ewarn "Resuming: keeping the partitions of ${TARGET_DISK:-?}, only mounting them"
             else
+                # Not before somebody has agreed to losing what is on the disk, and never on one that is
+                # kept: what a hook does to get a disk ready would be done to the installation on it
+                maybe_exec 'before_disks'
                 disk_execute_plan
             fi
             mount_filesystems

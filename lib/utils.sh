@@ -136,10 +136,17 @@ check_dependencies() {
 
 is_efi()      { [[ -d /sys/firmware/efi ]]; }
 is_root()     { [[ "$(id -u)" -eq 0 ]]; }
-# has_network — ping first, then HTTPS: many networks drop ICMP, and virtual machines too
+
+# has_network — Check basic network connectivity
+#
+# Ping is dropped in many networks. So port 443 of the server the installation needs: without
+# curl, which a live medium may not have, and without TLS, which fails when the clock is wrong.
+# The clock is set after this.
 has_network() {
     ping -c 1 -W 3 nixos.org &>/dev/null && return 0
     ping -c 1 -W 3 cache.nixos.org &>/dev/null && return 0
+    timeout 8 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' &>/dev/null && return 0
+    # Through a proxy only what downloads gets out, and that has settings of its own for it
     curl -fsSL --max-time 5 -o /dev/null https://cache.nixos.org/nix-cache-info &>/dev/null
 }
 # nixpkgs_release — Release of the NixOS that nixos-install would install: 27.05
@@ -298,6 +305,19 @@ _device_in_use() {
     compgen -G "${sys}/fs/btrfs/*/devices/${name}" >/dev/null || compgen -G "${sys}/class/block/${name}/holders/*" >/dev/null
 }
 
+# _sync_esp <directory> <phase> — To the disk with what the phase has written to the ESP
+#
+# Stops when the device refuses: the boot loader may be incomplete. Going on ended with a system
+# that does not start and with the checkpoint `finalize`, after which --resume does nothing.
+# "I/O error" is what musl calls it. A sync that knows no -f is no error.
+_sync_esp() {
+    local why
+    if why=$(LC_ALL=C sync -f "$1" 2>&1); then return 0; fi
+    sync
+    if [[ "${why}" != *"nput/output error"* && "${why}" != *"I/O error"* && "${why}" != *"o space left"* && "${why}" != *"ead-only file system"* ]]; then return 0; fi
+    die "The EFI partition could not be written in the phase \"$2\" (${why##*: }), so the boot loader on it may be incomplete. What is installed so far is kept. Check the disk, then run ./install.sh --resume: it repeats this phase."
+}
+
 # checkpoint_set — Mark a phase as completed
 #
 # What the checkpoint stands for goes to the disk first. After a power cut the
@@ -308,7 +328,7 @@ checkpoint_set() {
     mkdir -p "${CHECKPOINT_DIR}"
     if [[ "${DRY_RUN:-0}" != "1" ]]; then
         sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
-        if [[ -d "${MOUNTPOINT}/boot" ]]; then sync -f "${MOUNTPOINT}/boot" 2>/dev/null || true; fi
+        if [[ -d "${MOUNTPOINT}/boot" ]]; then _sync_esp "${MOUNTPOINT}/boot" "${name}"; fi
     fi
     touch "${CHECKPOINT_DIR}/${name}"
     checkpoint_settle
