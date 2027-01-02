@@ -73,6 +73,7 @@ cat > "${STUBS}/ntfsresize" <<STUB
 #!/bin/sh
 echo "ntfsresize \$*" >> "${DONE}"
 case "\$NTFS_STATE \$*" in
+    "broken --info"*) echo "Filesystem check failed!"; exit 1 ;;
     "due "*--force*) ;;
     "due "*)         echo "Volume is scheduled for check."; exit 1 ;;
 esac
@@ -360,6 +361,9 @@ assert_eq "still mounted after that (a mount point with a space): refused, with 
     "$(_disk full; export MOUNTED=stuck SHRINK_FS=ntfs NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(grep -c 'Refusing to shrink.*it is still in use' "${TEST_TMPDIR}/out" || true)"
 assert_eq "nor is the partition made bigger by a sector" "2" \
     "$( (_disk full; export SHRINK_FS=ntfs NTFS_BEFORE=20000000000 NTFS_DEVICE=$(( 30000 * 1048576 - 512 )) NON_INTERACTIVE=1; _run full) >/dev/null; grep -c -- '--size' "${DONE}" || true)"
+# Clusters that do not add up end it with 1, with --force too (ntfs-3g 2026.11.23 and 2026.12.17)
+assert_eq "small enough, but inconsistent: refused, the table is as it was" "ABORTED 0 ${_before}" \
+    "$(_disk full; export SHRINK_FS=ntfs NTFS_STATE=broken NTFS_BEFORE=30000000000 NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(_sizes)"
 # ntfsresize leaves "chkdsk is due" itself: after a power cut behind it only the table is left to do
 _disk full
 assert_eq "NTFS small enough already, by an earlier try: goes on without touching it" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS= 0 1" "$(export SHRINK_FS=ntfs NTFS_STATE=due NTFS_BEFORE=30000000000 NON_INTERACTIVE=1; _run full | sed "s|${TEST_TMPDIR}/||g") $(grep -c -- '--size' "${DONE}" || true) $(_sizes | grep -c '30000M\|61440000\|30000' || true)"
