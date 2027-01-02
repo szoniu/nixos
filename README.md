@@ -167,6 +167,10 @@ Po potwierdzeniu installer:
 - systemd-boot automatycznie widzi Windows
 - Wizard do zmniejszania partycji jeśli brak wolnego miejsca (NTFS, ext4, btrfs)
   **Przed zmniejszaniem zrób kopię danych.** Zmniejszanie przenosi pliki, a przerwane w trakcie (brak prądu) może je uszkodzić, przede wszystkim na NTFS. Windowsa bezpieczniej zmniejszyć w nim samym (Zarządzanie dyskami) i dać instalatorowi wolne miejsce; partycji z BitLockerem inaczej się nie da.
+
+  **Windowsa przed instalacją zamknij naprawdę: w wierszu poleceń `shutdown /s /t 0`.** Zwykłe „Zamknij” i przycisk zasilania przy włączonym szybkim uruchamianiu (w Windowsie 11 jest włączone od początku) tylko go usypiają. Instalator nie zmniejszy takiej partycji: powie, co zrobić, i niczego nie zmieni. Tak samo odmawia, gdy Windows został odcięty od prądu albo ma zaległe `chkdsk`.
+
+  Po zmniejszeniu uruchom w Windowsie raz `chkdsk C: /f` i zrestartuj komputer. `ntfsresize` zostawia znacznik „do sprawdzenia”, a Windows 11 sam przy starcie tego nie robi, tylko odkłada na później.
 - Ostrzeżenia o istniejących OS-ach na wybranych partycjach
 
 ## Presety

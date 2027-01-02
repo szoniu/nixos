@@ -170,6 +170,7 @@ Opt-in via checklist in `tui/extra_packages.sh` (visible only when hardware dete
 When dual-boot selected and not enough free space, `_shrink_wizard()` in `tui/disk_select.sh` offers to shrink an existing partition:
 - Supported: NTFS, ext4, btrfs (XFS cannot be shrunk)
 - Safety: 1 GiB margin, minimum NIXOS_MIN_SIZE_MIB (10 GiB)
+- **A Windows that sleeps is not shrunk** (void#58, measured 02.01.2027 on a real Windows 11): "Shut down" in its menu and the power button leave it hibernated (Fast Startup), and `ntfsresize` does not look, with `--force` or without. Windows then wakes up with the old partition table in memory, sees C: at its old size and the new partition not at all. `ntfs_not_ready` asks `ntfs-3g.probe --readwrite` (14: asleep or cut off; writes nothing) and `ntfsresize --info` without `--force` (chkdsk is due): when the plan is made, and again behind `cleanup_target_disk`, because what the live medium has mounted cannot be asked before. `_ntfs_fits`: after a power cut behind `ntfsresize` only the table is left to do, and the "chkdsk" mark is its own
 - Helpers in `lib/disk.sh`: `disk_get_free_space_mib()` (uses `sfdisk --list-free`), `disk_plan_shrink()` (uses `sfdisk -N` for partition resize)
 
 - **`mount` asks udev what is on a partition** (util-linux 2.42): right after `mkfs` on one that udev knew as empty it ended with "wrong fs type",
