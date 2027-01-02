@@ -364,17 +364,17 @@ _partition_number() {
     echo "${part#"${disk}"}"
 }
 
-# _ntfs_fits <partition> <bytes> — Is the filesystem not bigger than that already? More than the partition
-# has is no such size: ntfsresize is the one that refuses it.
+# _ntfs_fits <partition> <MiB> — Is the filesystem small enough for an entry of that size already, and the
+# partition not smaller than it? Then only the entry in the table is left to cut.
 _ntfs_fits() {
     local said size device
     said=$(LC_ALL=C ntfsresize --info --force --no-action "$1" 2>/dev/null) || return 1
     size=$(sed -n 's/^Current volume size: *\([0-9]*\) bytes.*/\1/p' <<< "${said}" | head -1)
     device=$(sed -n 's/^Current device size: *\([0-9]*\) bytes.*/\1/p' <<< "${said}" | head -1)
-    [[ -n "${size}" && -n "${device}" ]] && (( size > 0 && size <= $2 && $2 <= device ))
+    [[ -n "${size}" && -n "${device}" ]] && (( size > 0 && size <= ($2 - 1) * 1048576 && $2 * 1048576 <= device ))
 }
 
-# ntfs_not_ready <partition> [bytes] — Why Windows has to have its turn first; nothing when it may be
+# ntfs_not_ready <partition> [MiB] — Why Windows has to have its turn first; nothing when it may be
 # shrunk, or is not bigger than that already
 #
 # ntfsresize asks for none of it. It opens the volume without looking whether Windows sleeps on it (with
@@ -400,7 +400,7 @@ ntfs_not_ready() {
     if ! said=$(LC_ALL=C ntfsresize --info --no-action "$1" 2>&1); then
         # ntfsresize leaves that mark itself. After a power cut behind it only the table is left to do.
         if [[ -n "${2:-}" ]] && _ntfs_fits "$1" "$2"; then return 0; fi
-        echo "${said}" >> "${LOG_FILE}"
+        echo "${said}" >> "${LOG_FILE}" 2>/dev/null || true
         echo "Windows has to check the filesystem first. Start Windows, run in it: chkdsk /f, restart it, then: shutdown /s /t 0"
     fi
 }
@@ -429,7 +429,7 @@ disk_plan_shrink() {
 
     # Before anything is asked about its size: that is not to be trusted either
     if [[ "${fstype}" == "ntfs" && "${DRY_RUN:-0}" != "1" ]]; then
-        _SHRINK_REFUSED=$(ntfs_not_ready "${part}" "$(( (new_size - 1) * 1048576 ))")
+        _SHRINK_REFUSED=$(ntfs_not_ready "${part}" "${new_size:-0}")
         if [[ -n "${_SHRINK_REFUSED}" ]]; then return 1; fi
     fi
     # The wizard does not offer less, but the size can come from a file somebody has edited
@@ -454,7 +454,7 @@ size=$(( (size + 1048575) / 1048576 ))
             # In bytes: M is a million here. 1 MiB less than the partition, which has a copy of the
             # boot sector behind the filesystem.
             local ntfs_size=$(( (new_size - 1) * 1048576 ))
-            if [[ "${DRY_RUN:-0}" != "1" ]] && _ntfs_fits "${part}" "${ntfs_size}"; then
+            if [[ "${DRY_RUN:-0}" != "1" ]] && _ntfs_fits "${part}" "${new_size:-0}"; then
                 einfo "The filesystem on ${part} is small enough already"
             else
                 # A trial first: against the real layout, and it changes nothing when it says no
@@ -775,8 +775,9 @@ disk_execute_plan() {
     cleanup_target_disk
     # What the live medium had mounted could not be asked before
     if [[ "${DRY_RUN:-0}" != "1" && "${PARTITION_SCHEME:-auto}" == "dual-boot" && -n "${SHRINK_PARTITION:-}" && "${SHRINK_PARTITION_FSTYPE:-}" == "ntfs" ]]; then
-        local not_ready; not_ready=$(ntfs_not_ready "${SHRINK_PARTITION}" "$(( (SHRINK_NEW_SIZE_MIB - 1) * 1048576 ))")
-        if [[ -n "${not_ready}" ]]; then die "Refusing to shrink ${SHRINK_PARTITION}: ${not_ready}. Nothing has been changed"; fi
+        local not_ready="it is still in use, unmount it"
+        if ! _device_in_use "${SHRINK_PARTITION}"; then not_ready=$(ntfs_not_ready "${SHRINK_PARTITION}" "${SHRINK_NEW_SIZE_MIB:-0}"); fi
+        if [[ -n "${not_ready}" ]]; then die "Refusing to shrink ${SHRINK_PARTITION}: ${not_ready}. Nothing on the disk has been changed"; fi
     fi
     _refuse_busy_mapping
     # The name is free now, so what appears under it later is ours

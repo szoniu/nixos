@@ -109,7 +109,7 @@ export PATH="${STUBS}:${PATH}"
 
 cleanup_target_disk() { : > "${TEST_TMPDIR}/let-go"; }
 # With MOUNTED the live medium has the partition mounted until then
-_device_in_use() { [[ -n "${MOUNTED:-}" && ! -e "${TEST_TMPDIR}/let-go" ]]; }
+_device_in_use() { [[ "${MOUNTED:-}" == "stuck" || ( -n "${MOUNTED:-}" && ! -e "${TEST_TMPDIR}/let-go" ) ]]; }
 wait_for_block_device() { return 0; }
 sleep() { :; }
 disk_get_partition_used_mib() { echo "${USED_MIB:-1000}"; }
@@ -352,10 +352,14 @@ for _case in "14||not shut down" "15||not shut down" "13||chkdsk" "127||cannot t
 done
 # What the live medium has mounted is asked when it is unmounted
 assert_eq "mounted, and Windows sleeps on it: stops before anything is resized, the table is as it was" "ABORTED 0 ${_before} 1" \
-    "$(_disk full; export MOUNTED=1 SHRINK_FS=ntfs PROBE_SAYS=14 NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(_sizes) $(grep -c 'Refusing to shrink.*not shut down.*Nothing has been changed' "${TEST_TMPDIR}/out" || true)"
+    "$(_disk full; export MOUNTED=1 SHRINK_FS=ntfs PROBE_SAYS=14 NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(_sizes) $(grep -c 'Refusing to shrink.*not shut down.*Nothing on the disk has been changed' "${TEST_TMPDIR}/out" || true)"
 assert_eq "mounted, and Windows is shut down: goes on" "1" "$( (_disk full; export MOUNTED=1 SHRINK_FS=ntfs NON_INTERACTIVE=1; _run full) >/dev/null; grep -c '^ntfsresize --force --size' "${DONE}" || true)"
 assert_eq "more than the partition has is not small enough: left for ntfsresize to refuse" "2" \
     "$( (_disk full; export SHRINK_FS=ntfs NTFS_BEFORE=20000000000 NTFS_DEVICE=20000000000 NON_INTERACTIVE=1; _run full) >/dev/null; grep -c -- '--size' "${DONE}" || true)"
+assert_eq "still mounted after that (a mount point with a space): refused, with the reason" "ABORTED 0 1" \
+    "$(_disk full; export MOUNTED=stuck SHRINK_FS=ntfs NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(grep -c 'Refusing to shrink.*it is still in use' "${TEST_TMPDIR}/out" || true)"
+assert_eq "nor is the partition made bigger by a sector" "2" \
+    "$( (_disk full; export SHRINK_FS=ntfs NTFS_BEFORE=20000000000 NTFS_DEVICE=$(( 30000 * 1048576 - 512 )) NON_INTERACTIVE=1; _run full) >/dev/null; grep -c -- '--size' "${DONE}" || true)"
 # ntfsresize leaves "chkdsk is due" itself: after a power cut behind it only the table is left to do
 _disk full
 assert_eq "NTFS small enough already, by an earlier try: goes on without touching it" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS= 0 1" "$(export SHRINK_FS=ntfs NTFS_STATE=due NTFS_BEFORE=30000000000 NON_INTERACTIVE=1; _run full | sed "s|${TEST_TMPDIR}/||g") $(grep -c -- '--size' "${DONE}" || true) $(_sizes | grep -c '30000M\|61440000\|30000' || true)"
