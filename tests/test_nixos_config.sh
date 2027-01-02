@@ -54,6 +54,14 @@ assert_contains "Has flakes" "flakes" "${output}"
 assert_contains "Has stateVersion" 'system.stateVersion = "27.05";' "${output}"
 
 echo ""
+echo "=== Test: a panel mounted sideways (GPD Pocket, Chuwi MiniBook X) ==="
+GPD=$(UMPC_DETECTED=1 UMPC_VENDOR=GPD UMPC_MODEL="Pocket 4" UMPC_PANEL_ORIENTATION=right_side_up UMPC_VIDEO_CONNECTOR=eDP-1 UMPC_FBCON_ROTATE=1
+      UMPC_ALC287_QUIRK=0 UMPC_GPD_FAN=0; _write_configuration_nix 27.05)
+assert_contains "The kernel turns the picture" '"video=eDP-1:panel_orientation=right_side_up"' "${GPD}"
+assert_contains "The login screen is on Wayland, KWin asks the kernel" "sddm.wayland.enable = true" "${GPD}"
+assert_not_contains "…so there is nothing of X11 for it, nobody would run that" "xrandr" "${GPD}"
+
+echo ""
 echo "=== Test: a machine with none of the optional devices ==="
 # The way install.sh runs it. Not `|| rc=$?`: that would switch errexit off inside
 # (and so would a check in `if`), and the test would pass with the fault in place.

@@ -84,8 +84,9 @@ _go() {
             for c in ${HAS:-}; do touch "${d}${CHECKPOINT_DIR_SUFFIX}/${c}"; done; [[ -z "${OS:-}" ]] || { mkdir -p "${d}/${OS%/*}"; ln -s /gone "${d}/${OS}"; }; "${@:3}" "${d}"; }
         dialog_inputbox() { echo "${TYPED:-}"; }
         journal_knows_more() { [[ -n "${DIRTY:-}" ]]; }; fstype_on() { echo "${2:-}"; }
+        detect_umpc() { UMPC_DETECTED="${COMPUTER:-0}"; }
         preflight_checks() { :; }
-        run_nixos_generate_config() { _t generate; }; generate_nixos_config() { [[ -z "${CONF:-}" ]] || _t config; }; run_nixos_install() { _t install; }
+        run_nixos_generate_config() { _t generate; }; generate_nixos_config() { echo "${UMPC_DETECTED:-}" > "${T}/umpc"; [[ -z "${CONF:-}" ]] || _t config; }; run_nixos_install() { _t install; }
         set_nixos_passwords() { :; }; log_relocate_to_target() { :; }; sleep() { :; }; clear() { :; }
         dialog_infobox() { :; }; dialog_msgbox() { :; }
         dialog_yesno() { [[ "${answer}" == yes ]]; }
@@ -114,6 +115,15 @@ assert_eq "no such partition: stop" "STOP" "$(_go resume disks /dev/none2 root y
 assert_eq "unattended: the same" "mount STOP" "$(_go resume disks "${R}" nothing yes NON_INTERACTIVE=1)"
 assert_eq "answer No: stop, a new installation goes through the wizard" "mount STOP" "$(_go resume disks "${R}" root no)"
 assert_contains "…with a reason" "Nothing was changed" "$(cat "${T}/err")"
+
+echo "=== A panel mounted sideways (chimeraos#7) ==="
+# The kernel is told to turn the picture when this computer needs it, whatever the file says: it
+# may be the preset of a GPD, used on a PC, or the other way round
+_turned() { rm -f "${T}/umpc"; _go "$@" >/dev/null; cat "${T}/umpc"; }
+assert_eq "--install, the file comes from a PC and this is a GPD" 1 "$(COMPUTER=1 _turned install "" "" root yes UMPC_DETECTED=0)"
+assert_eq "--install, the file comes from a GPD and this is a PC" 0 "$(COMPUTER=0 _turned install "" "" root yes UMPC_DETECTED=1)"
+assert_eq "--install, the file does not say" 1 "$(COMPUTER=1 _turned install "" "" root yes UMPC_DETECTED=)"
+assert_eq "--resume, the disk was moved to another computer" 0 "$(COMPUTER=0 _turned resume disks "${R}" root yes UMPC_DETECTED=1)"
 
 echo "=== --resume and LUKS ==="
 _luks=(ENCRYPTION=luks LUKS_PARTITION="${R}")
