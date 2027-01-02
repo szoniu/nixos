@@ -29,8 +29,8 @@ _dry() {
           GPU_VENDOR intel DESKTOP_TYPE kde ENCRYPTION none USERNAME jan ROOT_PASSWORD_HASH x USER_PASSWORD_HASH x FILESYSTEM ext4
       for v in "$@"; do printf "%s='%s'\n" "${v%%=*}" "${v#*=}"; done; } > "${d}/config"
     cp "${d}/config" "${d}/before"
-    # A session of its own has no terminal, whoever runs the test
-    PATH="${T}/bin:${PATH}" TMPDIR="${d}/tmp" LOG_FILE="${d}/run.log" \
+    # A session of its own has no terminal, whoever runs the test, nor a type of one
+    PATH="${T}/bin:${PATH}" TERM=dumb TMPDIR="${d}/tmp" LOG_FILE="${d}/run.log" \
         setsid -w timeout 60 bash "${SCRIPT_DIR}/install.sh" --dry-run --install --config "${d}/config" --non-interactive < /dev/null > "${d}/said" 2>&1 || rc=$?
     echo "${rc} $(grep -c 'Checkpoint set: finalize' "${d}/said") $(cmp -s "${d}/config" "${d}/before" && echo same || echo changed) $(find "${d}/tmp" -mindepth 1 | wc -l | tr -d ' ')"
 }

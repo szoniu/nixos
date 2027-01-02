@@ -344,7 +344,7 @@ _run_phase_with_live_output() {
     local phase_name="$1" phase_desc="$2"
     exec 2>&4
 
-    clear 2>/dev/null
+    clear 2>/dev/null || true    # without a type of terminal it fails, as in cron
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
     echo -e "\033[1;37m  NixOS TUI Installer — ${phase_desc}                             \033[0m"
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
