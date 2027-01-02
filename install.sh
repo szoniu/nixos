@@ -180,7 +180,11 @@ fi
 # --- Main functions ---
 
 run_configuration_wizard() {
-    has_terminal || die "The wizard needs a terminal. Over ssh: ssh -t. To install from a file: ./install.sh --install --config FILE"
+    if ! has_terminal; then
+        # --install would begin anew what --resume wants to finish
+        if [[ "${MODE}" == "resume" ]]; then die "The wizard needs a terminal. Over ssh: ssh -t. Nothing was changed, run --resume again there."; fi
+        die "The wizard needs a terminal. Over ssh: ssh -t. To install from a file: ./install.sh --install --config FILE"
+    fi
     init_dialog
     if [[ "${MODE}" == "resume" ]]; then resume_remember; fi
     register_wizard_screens \
