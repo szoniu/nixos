@@ -11,6 +11,10 @@ config_save() {
     # A new file put in place of the old one: this may be the only copy on the disk
     # being installed, and a crash in the middle of writing would leave half of it.
     # mktemp makes it 0600 — it contains password hashes.
+    # /dev/sda of today can be another disk after a reboot, and --install erases what it is told
+    unset TARGET_DISK_ID
+    if [[ -n "${TARGET_DISK:-}" ]]; then TARGET_DISK_ID=$(disk_identity "${TARGET_DISK}"); export TARGET_DISK_ID; fi
+
     local new
     new=$(mktemp "${file}.XXXXXX") || return 1
     (
@@ -253,7 +257,7 @@ config_dump() {
     done
 }
 
-# validate_config — Check configuration consistency before installation
+# validate_config [file] — Check configuration consistency before installation
 # Prints error messages to stdout. Returns 0 if valid, 1 if errors found.
 validate_config() {
     local -a errors=()
@@ -263,6 +267,21 @@ validate_config() {
         TARGET_DISK FILESYSTEM HOSTNAME TIMEZONE
         KERNEL_PACKAGE GPU_VENDOR USERNAME
     )
+    # --install takes a file: what is not in it has its default, and the account is asked for.
+    # A partition named without the scheme is a mistake: "auto" would erase the whole disk.
+    if [[ "${1:-}" == "file" ]]; then
+        required=(TARGET_DISK)
+        if [[ "${PARTITION_SCHEME:-}" == "manual" ]]; then required=(ROOT_PARTITION ESP_PARTITION); fi
+        # Somebody has agreed to lose that disk, not whatever has its name today
+        local now
+        now=$(disk_identity "${TARGET_DISK:-}")
+        if [[ -n "${TARGET_DISK_ID:-}" && -n "${now}" && "${now}" != "${TARGET_DISK_ID}" ]]; then
+            errors+=("TARGET_DISK='${TARGET_DISK}' is another disk now: this file was made for ${TARGET_DISK_ID}, and here is ${now}. Look for the right one (lsblk), correct the names in the file and delete the line TARGET_DISK_ID")
+        fi
+        if [[ -z "${PARTITION_SCHEME:-}" && -n "${ROOT_PARTITION:-}${ESP_PARTITION:-}${SWAP_PARTITION:-}${SHRINK_PARTITION:-}${LUKS_PARTITION:-}" ]]; then
+            errors+=("PARTITION_SCHEME is required when a partition is named: auto erases the whole disk, dual-boot and manual do not")
+        fi
+    fi
     local var
     for var in "${required[@]}"; do
         if [[ -z "${!var:-}" ]]; then
@@ -320,8 +339,16 @@ validate_config() {
             errors+=("ESP_PARTITION='${ESP_PARTITION}' — block device does not exist")
         fi
 
-        if [[ "${PARTITION_SCHEME:-}" == "dual-boot" ]] && \
-           [[ -n "${ROOT_PARTITION:-}" && ! -b "${ROOT_PARTITION}" ]]; then
+        # A config saved after an earlier attempt names the container. That is closed now, so
+        # it is the partition under it that has to be there.
+        if [[ "${ENCRYPTION:-none}" == "luks" && "${ROOT_PARTITION:-}" == /dev/mapper/* ]]; then
+            if [[ -n "${LUKS_PARTITION:-}" && ! -b "${LUKS_PARTITION}" ]]; then
+                errors+=("LUKS_PARTITION='${LUKS_PARTITION}' — block device does not exist")
+            elif [[ -z "${LUKS_PARTITION:-}" && "${PARTITION_SCHEME:-}" == "dual-boot" ]]; then
+                errors+=("LUKS_PARTITION is required: nothing else says which partition ${ROOT_PARTITION} is on")
+            fi
+        elif [[ "${PARTITION_SCHEME:-}" == "dual-boot" ]] && \
+             [[ -n "${ROOT_PARTITION:-}" && ! -b "${ROOT_PARTITION}" ]]; then
             errors+=("ROOT_PARTITION='${ROOT_PARTITION}' — block device does not exist")
         fi
     fi

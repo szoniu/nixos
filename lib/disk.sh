@@ -711,6 +711,7 @@ disk_execute_plan() {
                 einfo "Manual partitioning — no automated plan"
                 return 0
                 ;;
+            *) die "Unknown PARTITION_SCHEME '${PARTITION_SCHEME}'. Nothing was changed." ;;
         esac
     fi
 

@@ -178,7 +178,7 @@ When dual-boot selected and not enough free space, `_shrink_wizard()` in `tui/di
 - **Only a partition of the chosen disk is shrunk** (`_partition_number`): `/dev/md2` and `vg-root2` end in a digit too, and partition 2 would be cut.
 ### Config validation
 
-`validate_config()` in `lib/config.sh` — validates config BEFORE install. Called at entry to `screen_summary()`.
+`validate_config()` in `lib/config.sh` — validates config BEFORE install. Called at entry to `screen_summary()`, and for a file given to `--install` by `require_valid_config()`.
 Checks: required variables, enum values (ENCRYPTION ∈ {none, luks}, FILESYSTEM ∈ {ext4, btrfs, xfs}), hostname RFC 1123, block device existence, cross-field consistency.
 
 ### Core CONFIG_VARS
@@ -226,6 +226,9 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **`before_disks` rusza po pytaniach o gotowy system, tuż przed `disk_execute_plan`**, nigdy przy `--resume` i na sucho. Wcześniej hak czyszczący dysk kasował system, zanim padło `ERASE`.
 - **Root zamontowany przed startem:** najpierw odmontowane ESP, potem `--make-rprivate`. Odcięcie z zamontowanym ESP zostawia jego kopię w usługach nośnika na zawsze (zmierzone w dwóch przestrzeniach nazw).
 - **Konfiguracja i preset to dane, nie kod.** `--install` bez `--config` czyta plik o stałej nazwie z `/tmp`, który może podłożyć każdy, a `config_load` go wczytuje jako powłokę. Dlatego przechodzą tylko linie, których wartość jest zwykłym tekstem (`_config_plain_lines`), a jedna zła odrzuca cały plik.
+- **`--install` też przechodzi walidację** (`require_valid_config` w `install.sh`, `validate_config file`), zanim cokolwiek dotknie dysku. Kreator sprawdza odpowiedzi na podsumowaniu, a plik szedł prosto na dysk: `PARTITION_SCHEME='Manual'` wyłączał formatowanie razem z odmową i system był instalowany na istniejący. Z pliku wymagany jest tylko dysk (przy `manual` partycje), reszta ma wartości domyślne. Partycja podana bez schematu to błąd, bo domyślne `auto` kasuje cały dysk.
+- **Plik wie, o który dysk chodzi** (`TARGET_DISK_ID`, `disk_identity`: rozmiar, model i numer seryjny z sysfs): z plikiem z `--configure` użytym po restarcie `/dev/sda` może być innym dyskiem, i ten był kasowany bez pytania. `--install` porównuje i staje. Do presetu nie trafia, tak jak `TARGET_DISK`.
+- **`--install` z pliku bez konta pyta o nie** (`require_account`), a bez terminala albo z `--non-interactive` odmawia. Presety z repo konta nie mają, więc instalacja kończyła się sukcesem i systemem, do którego nikt się nie zaloguje. Wystarczy użytkownik z `USER_PASSWORD_SET=yes` albo root z `ROOT_PASSWORD_SET=yes`.
 - **Zwykły tekst też potrafi się wykonać później** (`_config_values_fit`): bash liczy `a[$(…)]` w `[[ x -le 0 ]]`. Reszta wartości trafia do `configuration.nix`, więc nie może mieć cudzysłowów, nawiasów ani średników (wyrażenie Nix zamiast nazwy pakietu nie przejdzie). Nowa zmienna liczbowa idzie na listę liczb, a z wolnym tekstem na listę wyjątków. Test: `tests/test_config_values.sh`.
 - **Plik o stałej nazwie z `/tmp` musi należeć do roota albo do osoby, która uruchomiła `sudo` lub `doas`** (`config_is_ours`, decyzja z 30.12.2026), i nikt inny nie może do niego pisać. Podany przez `--config` przechodzi zawsze. Po `su` nie wiadomo, kto pytał, więc trzeba podać `--config`.
 - **Konfiguracja z dysku przy `--resume`:** `_is_plain_config` wpuszcza tylko linie `NAZWA='wartość'`, a plik, którego nie wziąłby `config_load` (`config_is_safe`), liczy się jako uszkodzony: partycje są odczytywane z systemu, o resztę pyta kreator.
