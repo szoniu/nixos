@@ -243,6 +243,7 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **LUKS:** plan zawsze zakłada nowy kontener, a partycja LUKS albo LVM w dual-boocie wymaga `ERASE`. Otwarte `/dev/mapper/cryptroot` jest nasze tylko wtedy, gdy leży na zastępowanej partycji (`_mapping_is_ours`); zajęta nazwa zatrzymuje instalację przed pierwszym zapisem. Zamknięte kontenery `--resume` przeszukuje po podaniu hasła.
 - **„Nic nie znaleziono” wolno powiedzieć tylko wtedy, gdy naprawdę zajrzano wszędzie:** brak roota, `lsblk` albo `blkid`, partycja nie do zamontowania i zamknięty kontener mają własny komunikat (`RESUME_PROBLEM`, kod 3), bo tamten odsyła do nowej instalacji.
 - **Pliki w `/etc` zainstalowanego NixOS to dowiązania bezwzględne do `/etc/static`:** czytane z zewnątrz pokazują live ISO. Punkty montowania bierz z `hardware-configuration.nix` (`_installed_fstab`), a zwykłe pliki przez `_installed_file`.
+- **`--resume` montuje wszystko, z czym instalacja się zaczęła** (`_mount_rest_of_installation`), nie tylko root i ESP: w schemacie ręcznym ktoś mógł zamontować osobne `/nix`, a `nixos-generate-config` to zapisał. Bez tego system trafiał na root, a przy starcie zakrywała go tamta partycja, pusta. Czego nie da się zamontować, zatrzymuje instalację. Subwoluminy roota są pomijane, bo montuje je `BTRFS_SUBVOLUMES` albo ktoś je świadomie zostawił.
 - **`[[ warunek ]] && polecenie` nigdy jako ostatnia linia funkcji:** jej wynikiem staje się 1 i `set -e` kończy instalator bez komunikatu. Tak padał `configuration.nix` na komputerze bez Bluetooth i podobnych urządzeń. Pisz pełne `if`.
 - **Polecenie z planu dysku nie może o nic pytać na wyjściu:** idzie ono do logu, więc pytania nikt nie zobaczy (`luksFormat` bez `--batch-mode`).
 - **O zajętą nazwę kontenera pytaj przez `MAPPER_DIR`**, a test, który ładuje `lib/disk.sh`, ustawia własny katalog: komputer, na którym biegną testy, może mieć prawdziwy `/dev/mapper/cryptroot`.
@@ -280,6 +281,7 @@ bash tests/test_luks_container.sh  # Czyj jest kontener: stary nagłówek, zaję
 bash tests/test_interrupted_store.sh # Magazyn Nix, jądra na EFI i kopie hashy po odcięciu prądu
 bash tests/test_unknown_contents.sh # Co nie zostało obejrzane, wymaga ERASE; dysk bez tablicy partycji
 bash tests/test_shared_esp.sh      # Drugi NixOS na tej samej partycji EFI: co traci i kiedy o tym słychać
+bash tests/test_other_mounts.sh    # --resume: osobne /nix i /home z instalacji zaczętej w schemacie ręcznym
 bash tests/test_untouched.sh       # Zaglądanie na cudze partycje niczego nie zapisuje
 bash tests/test_void47.sh        # Z listy void#47: etykieta dysku, utrata terminala, sieć bez pinga, błąd zapisu ESP, root zamontowany wcześniej
 bash tests/e2e/look.sh             # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs i ntfs po zaglądaniu

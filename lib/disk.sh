@@ -941,6 +941,53 @@ _keep_mounts_here() {
     mount "--make-${1:-}private" "${MOUNTPOINT}" 2>/dev/null || ewarn "Other programs of the live medium can keep the disk busy"
 }
 
+# _mount_rest_of_installation — What was mounted below the root when this installation was begun
+#
+# In the manual scheme a /nix or a /home on a partition of its own is mounted by hand, and
+# nixos-generate-config writes it down. --resume mounted the root and the ESP only: all of NixOS
+# went to the root, with success, and at boot the other partition lay over it, with no system in it.
+_mount_rest_of_installation() {
+    [[ "${_KEEP_DISK:-0}" == "1" && -n "${RESUME_FSTAB:-}" ]] || return 0
+    local IFS=$' \t\n' device where fstype options _ root root_uuid found problem
+    root_uuid=$(get_uuid "${ROOT_PARTITION:-}") || root_uuid=""
+    root=$(realpath -m -- "${MOUNTPOINT}")
+    while read -r device where fstype options _; do
+        # The list is from the disk, and that can be anybody's: nothing over what the live system
+        # or the new one have for themselves
+        case "${where%/}/" in
+            //|/boot/|*/../*|*/./*|/etc/*|/dev/*|/proc/*|/sys/*|/run/*) continue ;;
+            /*) ;;
+            *) continue ;;
+        esac
+        # No disk (tmpfs), or a subvolume of the root: those are mounted, or left out on purpose
+        if [[ "${fstype}" == swap || ( "${device}" != UUID=* && "${device}" != /dev/* ) ]] || [[ -n "${root_uuid}" && "${device}" == "UUID=${root_uuid}" ]]; then continue; fi
+        if mountpoint -q "${MOUNTPOINT}${where}" 2>/dev/null; then continue; fi
+        problem=""
+        if [[ "${device}" == UUID=* ]]; then
+            found=$(_devices_with_uuid "${device#UUID=}")
+            if [[ "${fstype}" == btrfs ]]; then found="${found%%$'\n'*}"; fi    # one of its disks is enough
+        else
+            found=$(readlink -f -- "${device}") || found=""
+            if [[ "${found}" != /dev/* || ! -b "${found}" ]]; then found=""; fi
+        fi
+        # By another name than the UUID: a subvolume of the root all the same
+        if [[ -n "${found}" ]] && same_device "${found}" "${ROOT_PARTITION:-}"; then continue; fi
+        if [[ -z "${found}" ]]; then problem="is not connected"
+        elif [[ "${found}" == *$'\n'* ]]; then problem="is there more than once"
+        elif [[ "$(realpath -m -- "${MOUNTPOINT}${where}")" != "${root%/}${where%/}" ]]; then problem="cannot be mounted: '${where}' is a link"
+        else
+            # Of the options only the one that says what is mounted
+            options=$(tr ',' '\n' <<< "${options:-}" | grep -E '^(subvol=[A-Za-z0-9@._/-]+|subvolid=[0-9]+)$' | head -1) || options=""
+            mkdir -p "${MOUNTPOINT}${where}"
+            mount ${options:+-o "${options}"} "${found}" "${MOUNTPOINT}${where}" || problem="cannot be mounted"
+        fi
+        if [[ -n "${problem}" ]]; then
+            die "'${where}' of this installation is on ${device}, which ${problem}. Without it the system would not start. Nothing was installed. Put that right and run ./install.sh --resume again."
+        fi
+        einfo "Mounted ${found} at ${where}, as when the installation was begun"
+    done < <(LC_ALL=C sort -k2,2 <<< "${RESUME_FSTAB}")
+}
+
 mount_filesystems() {
     einfo "Mounting filesystems..."
 
@@ -1075,6 +1122,8 @@ mount_filesystems() {
     if ! mountpoint -q "${MOUNTPOINT}/boot" 2>/dev/null; then
         try "Mounting ESP" mount "${ESP_PARTITION}" "${MOUNTPOINT}/boot"
     fi
+
+    _mount_rest_of_installation
 
     # Activate swap if partition
     if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
