@@ -158,7 +158,7 @@ _finished_systems() {
             BitLocker) rc=33 ;;
             # One active volume says nothing about the others in the group
             LVM2_member) rc=33 ;;
-            crypto_LUKS|*_member)
+            crypto_LUKS|*_member|bcache|bcachefs)
                 # Open, it has a child in this list
                 if [[ "$(lsblk -nrpo NAME "${part}" 2>/dev/null | wc -l)" -gt 1 ]]; then continue; fi
                 rc=33 ;;

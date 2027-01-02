@@ -589,7 +589,7 @@ detect_installed_oses() {
         done
 
         case "${fstype}" in
-            ext4|xfs)
+            ext2|ext3|ext4|xfs)
                 _detect_linux_on_partition "${part}" "${fstype}" ""
                 ;;
             btrfs)

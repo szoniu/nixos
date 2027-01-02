@@ -513,6 +513,16 @@ disk_plan_dualboot() {
     # ESP is reused, never formatted
     einfo "Reusing existing ESP: ${ESP_PARTITION}"
 
+    # sfdisk takes the first sector of a FAT for an empty table of MS-DOS: all of the disk was
+    # "free space", and the new partition lay over the files
+    if [[ -z "${ROOT_PARTITION:-}" ]]; then
+        local whole
+        whole=$(fstype_on "${disk}")
+        if [[ -n "${whole}" ]]; then
+            die "${disk} has no partitions: all of it is one filesystem (${whole}), so there is no free space on it. Nothing has been changed"
+        fi
+    fi
+
     if [[ -z "${ROOT_PARTITION:-}" ]]; then
         # The NUMBER of the new partition cannot be known yet and must not be
         # guessed: sfdisk --append takes the first free one. With partitions 1,
