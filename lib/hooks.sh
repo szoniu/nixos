@@ -4,6 +4,16 @@ source "${LIB_DIR}/protection.sh"
 
 HOOKS_DIR="${HOOKS_DIR:-${SCRIPT_DIR}/hooks}"
 
+# hook_exists <name> — Would maybe_exec run anything?
+hook_exists() {
+    local f
+    if [[ -f "${HOOKS_DIR}/$1.sh" && -x "${HOOKS_DIR}/$1.sh" ]]; then return 0; fi
+    for f in "${HOOKS_DIR}/$1"/*.sh; do
+        if [[ -f "${f}" && -x "${f}" ]]; then return 0; fi
+    done
+    return 1
+}
+
 # _run_hook <file> — With the settings in its environment, as the examples promise
 #
 # A config file has no "export" in it, so with --install and --resume there was no TARGET_DISK.
