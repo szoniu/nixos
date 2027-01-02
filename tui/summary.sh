@@ -132,6 +132,10 @@ screen_summary() {
             warning+="  ${p}: ${DETECTED_OSES[${p}]}\n"
         done
 
+        local lost
+        lost=$(esp_system_lost)
+        if [[ -n "${lost}" ]]; then warning+="\nWILL NOT START ANY MORE:\n  ${lost}\n"; fi
+
         warning+="\nType 'YES' in the next dialog to confirm."
 
         dialog_msgbox "WARNING" "${warning}" || return "${TUI_BACK}"
@@ -146,8 +150,10 @@ screen_summary() {
             return "${TUI_BACK}"
         fi
     else
+        local lost
+        lost=$(esp_system_lost)
         dialog_yesno "Confirm Installation" \
-            "Ready to begin installation. Continue?" "defaultno" \
+            "${lost:+!!! WILL NOT START ANY MORE:\n${lost}\n\n}Ready to begin installation. Continue?" "defaultno" \
             || return "${TUI_BACK}"
     fi
 
