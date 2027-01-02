@@ -381,7 +381,7 @@ Install on ${TARGET_DISK}?" \
 
     # Before the questions about partitions: on a disk like this there are none to show
     local whole
-    whole=$(fstype_on "${TARGET_DISK}")
+    whole=$(_filesystem_without_table "${TARGET_DISK}")
     if [[ "${scheme}" == "dual-boot" && -n "${whole}" ]]; then
         dialog_msgbox "No Partition Table" \
             "${TARGET_DISK} has no partitions: all of it is one filesystem (${whole}).\n\nThere is no free space for a second system on it. Choose another disk,\nor Auto to erase this one." || true

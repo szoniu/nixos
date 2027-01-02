@@ -493,6 +493,15 @@ _disk_plan_dualboot_root() {
     export ROOT_PARTITION
 }
 
+# _filesystem_without_table <disk> — The filesystem that is all of the disk, when it has no partitions
+#
+# With partitions a signature says nothing: the one of an ISO that was written to the disk once
+# stays there when it is divided.
+_filesystem_without_table() {
+    if [[ -n "$(_disk_list_partitions "$1" || true)" ]]; then return 0; fi
+    fstype_on "$1"
+}
+
 # disk_plan_dualboot — Generate dual-boot partitioning plan
 disk_plan_dualboot() {
     local disk="${TARGET_DISK}"
@@ -515,9 +524,9 @@ disk_plan_dualboot() {
 
     # sfdisk takes the first sector of a FAT for an empty table of MS-DOS: all of the disk was
     # "free space", and the new partition lay over the files
-    if [[ -z "${ROOT_PARTITION:-}" ]]; then
+    if [[ -z "${ROOT_PARTITION:-}" && "${DRY_RUN:-0}" != "1" ]]; then
         local whole
-        whole=$(fstype_on "${disk}")
+        whole=$(_filesystem_without_table "${disk}")
         if [[ -n "${whole}" ]]; then
             die "${disk} has no partitions: all of it is one filesystem (${whole}), so there is no free space on it. Nothing has been changed"
         fi

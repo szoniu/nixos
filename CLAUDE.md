@@ -176,7 +176,7 @@ When dual-boot selected and not enough free space, `_shrink_wizard()` in `tui/di
   12 times out of 12 on the medium of NixOS (02.01.2027, ext4 and xfs). So `disk_execute_plan` ends with `udevadm settle`.
 - **The entry in the partition table is cut only after the filesystem has really become smaller** (void#47): `disk_plan_shrink` reads its size back after every resize, a failed action of the shrinking cannot be skipped (`DISK_CRITICAL`, `TRY_NO_CONTINUE=1` in `try`), and btrfs is told which device (`<devid>:<size>`), because a size alone is for its first one, which can be on another disk.
 - **Co nie zostało obejrzane, wymaga `ERASE`** (`_opaque_contents`): lista wymienia typy, do których zagląda `detect_installed_oses`, i te bez systemu, a każdy inny się liczy. Odwrotnie (lista groźnych) część RAID, puli ZFS i bcache wyglądała jak zwykła partycja. Nowy typ w `detect_installed_oses` dopisz też tutaj.
-- **Dysk sformatowany w całości nie ma wolnego miejsca:** `sfdisk` bierze pierwszy sektor FAT za pustą tablicę MS-DOS i nowa partycja leżała na plikach. `disk_plan_dualboot` i kreator pytają o to `fstype_on <dysk>`.
+- **Dysk sformatowany w całości nie ma wolnego miejsca:** `sfdisk` bierze pierwszy sektor FAT za pustą tablicę MS-DOS i nowa partycja leżała na plikach. `disk_plan_dualboot` i kreator pytają o to `_filesystem_without_table`. Tylko bez partycji: podpis ISO wgranego kiedyś na dysk zostaje po jego podzieleniu.
 - **Only a partition of the chosen disk is shrunk** (`_partition_number`): `/dev/md2` and `vg-root2` end in a digit too, and partition 2 would be cut.
 ### Config validation
 

@@ -54,6 +54,17 @@ _looks() { ( LIST="/dev/zz2 part $1"; ESP_PARTITIONS=(); _detect_linux_on_partit
     _is_bitlocker() { return 1; }; detect_installed_oses 3>&1 >/dev/null 2>&1 ) | sort -u; }
 for _type in ext2 ext3 ext4 xfs btrfs ntfs; do assert_eq "${_type} is looked into" "${_type}" "$(_looks "${_type}")"; done
 
+echo "=== A system that lies deeper than others ==="
+# Silverblue, Kinoite, Bazzite, CoreOS: on the partition are only boot and ostree
+# _deep <os-release, from the top of the partition> — what is found there
+_deep() { ( LIST="/dev/zz2 part ${FS:-ext4}"; ESP_PARTITIONS=(); WHAT="$1"; findmnt() { return 1; }; _is_bitlocker() { return 1; }; journal_is_empty() { return 0; }; _journal_replayed() { return 1; }; btrfs() { :; }
+    mount_untouched() { mkdir -p "$3/${WHAT%/*}"; if [[ -n "${NAMED:-}" ]]; then echo "PRETTY_NAME=\"${NAMED}\"" > "$3/${WHAT}"; fi; }; release_untouched() { rm -rf "${1:?}"/*; }
+    detect_installed_oses >/dev/null 2>&1; echo "${DETECTED_OSES[/dev/zz2]:-nothing} linux=${LINUX_DETECTED}" ); }
+assert_eq "ostree on ext4" "Bazzite linux=1" "$(NAMED=Bazzite _deep ostree/deploy/default/deploy/0a1b.0/etc/os-release)"
+assert_eq "…on btrfs, in the subvolume root" "Fedora Linux 45 (Silverblue) linux=1" "$(FS=btrfs NAMED="Fedora Linux 45 (Silverblue)" _deep root/ostree/deploy/fedora/deploy/0a1b.0/etc/os-release)"
+assert_eq "…nothing in it says what it is" "Unknown Linux distribution linux=1" "$(_deep ostree/deploy/default/deploy/0a1b.0/usr/x)"
+assert_eq "files of somebody: no system" "nothing linux=0" "$(NAMED=x _deep photos/2026/01/02/03/etc/notes)"
+
 echo "=== --install with a file asks too ==="
 # _said <scheme> <root in the file> <lines>
 _said() { ( LIST="$3" PARTITION_SCHEME="$1" TARGET_DISK=/dev/zz ROOT_PARTITION="$2"; mount_untouched() { return 32; }; findmnt() { return 1; }; _finished_systems 2>/dev/null ); }
@@ -81,6 +92,10 @@ else
     assert_eq "the wizard says so and goes back" "No Partition Table rc=${TUI_BACK}" "$(_wizard "${DISK}")"
     : > "${T}/parts"; truncate -s 20G "${T}/parts"; printf 'label: gpt\n,1G\n' | sfdisk -q "${T}/parts" >/dev/null 2>&1
     assert_eq "a disk with a table: on to the next question" "rc=${TUI_NEXT}" "$(_wizard "${T}/parts")"
+    # Once written with the image of a live medium, and divided since: the old signature stays
+    printf '\001CD001\001' | dd of="${T}/parts" bs=1 seek=32768 conv=notrunc 2>/dev/null
+    assert_eq "…also with the signature of an ISO left on it" "iso9660 rc=${TUI_NEXT}" "$(fstype_on "${T}/parts") $(_wizard "${T}/parts")"
+    DISK="${T}/parts"; assert_eq "…and there a partition is added" "Create root partition in free space" "$(_plan "" | grep -o 'Create root partition in free space')"
 fi
 
 echo ""

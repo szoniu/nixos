@@ -677,6 +677,22 @@ _os_releases_in_subvolumes() {
     done < <(sed -n 's/^ID [0-9]* gen [0-9]* top level [0-9]* path //p' <<< "${list}")
 }
 
+# _os_releases_in_ostree <directory> — The system of Silverblue, Kinoite, Bazzite or CoreOS
+#
+# On its partition are only boot and ostree, and the system lies seven directories down: it was
+# formatted without a word. In a btrfs all of that is in the subvolume `root`. One is enough, the
+# others there are older versions of the same system.
+_os_releases_in_ostree() {
+    local path
+    for path in "$1"/ostree/deploy/*/deploy/*/etc/os-release "$1"/*/ostree/deploy/*/deploy/*/etc/os-release; do
+        if [[ -e "${path}" || -L "${path}" ]]; then echo ".${path#"$1"}"; return 0; fi
+    done
+    # A file that is not there has no name, and it counts as an unknown Linux
+    for path in "$1"/ostree/deploy "$1"/*/ostree/deploy; do
+        if [[ -d "${path}" ]]; then echo ".${path#"$1"}/etc/os-release"; return 0; fi
+    done
+}
+
 # _os_name <directory> <file> — PRETTY_NAME from the os-release found there, or nothing
 #
 # Only from below that directory: a link in it can lead into the running system, whose
@@ -724,6 +740,7 @@ _detect_linux_on_partition() {
     found="${DETECTED_OSES[${part}]:-}"    # from the first look at a btrfs
     files=$(_os_releases "${tmp_mount}" "${depth}") || unclear=1
     if [[ -z "${files}" && "${option}" == "subvolid=5" ]]; then files=$(_os_releases_in_subvolumes "${tmp_mount}") || unclear=1; fi
+    if [[ -z "${files}" ]]; then files=$(_os_releases_in_ostree "${tmp_mount}"); fi
     while IFS= read -r file; do
         [[ -n "${file}" ]] || continue
         name=$(_os_name "${tmp_mount}" "${file}")
