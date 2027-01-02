@@ -32,7 +32,7 @@ _dry() {
     # A session of its own has no terminal, whoever runs the test, nor a type of one
     PATH="${T}/bin:${PATH}" TERM=dumb TMPDIR="${d}/tmp" LOG_FILE="${d}/run.log" \
         setsid -w timeout 60 bash "${SCRIPT_DIR}/install.sh" --dry-run --install --config "${d}/config" --non-interactive < /dev/null > "${d}/said" 2>&1 || rc=$?
-    echo "${rc} $(grep -c 'Checkpoint set: finalize' "${d}/said") $(cmp -s "${d}/config" "${d}/before" && echo same || echo changed) $(find "${d}/tmp" -mindepth 1 | wc -l | tr -d ' ')"
+    echo "${rc} $(grep -c 'Checkpoint set: finalize' "${d}/said") $([[ "$(cat "${d}/config")" == "$(cat "${d}/before")" ]] && echo same || echo changed) $(find "${d}/tmp" -mindepth 1 | wc -l | tr -d ' ')"
 }
 DUAL=(PARTITION_SCHEME=dual-boot ESP_PARTITION=/dev/zz1 ESP_REUSE=yes)
 # Side by side, each takes a few seconds
