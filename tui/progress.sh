@@ -263,6 +263,10 @@ screen_progress() {
     _KEEP_DISK=0
     if [[ "${MODE:-}" == "resume" ]]; then _KEEP_DISK=1; fi
 
+    # Whether the panel is mounted sideways is a matter of this computer, not of the file: that
+    # may be written by hand, come from another computer, or from a disk that was moved
+    detect_umpc
+
     if [[ "${_KEEP_DISK}" == "1" && "${DRY_RUN:-0}" != "1" ]]; then
         # An encrypted root has to be unlocked first. Failing here (a mistyped
         # passphrase) must STOP: going on, the disks phase would format the
@@ -328,8 +332,11 @@ screen_progress() {
     if [[ -n "${kept}" ]]; then
         kept="\n\nThe configuration.nix that was there before is kept as\n${kept}What you have changed in it is not in the new one."
     fi
-    dialog_msgbox "Complete" \
-        "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}"
+    # A dry run has its own last window (run_post_install). Esc on this one is no error.
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        dialog_msgbox "Complete" \
+            "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}" || true
+    fi
     return "${TUI_NEXT}"
 }
 
@@ -337,7 +344,7 @@ _run_phase_with_live_output() {
     local phase_name="$1" phase_desc="$2"
     exec 2>&4
 
-    clear 2>/dev/null
+    clear 2>/dev/null || true    # without a type of terminal it fails, as in cron
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
     echo -e "\033[1;37m  NixOS TUI Installer — ${phase_desc}                             \033[0m"
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"

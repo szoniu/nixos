@@ -243,6 +243,14 @@ assert_eq "a disk that gets full in the middle" "${TUI_BACK} Not Saved|" \
     "$( trap '' XFSZ; EXTRA_PACKAGES=$(printf 'package-%s ' {1..400}); unset "${CONFIG_VARS[-1]}"; ulimit -f 1; _save "${T}/full.conf" )"
 assert_eq "…and the preset that was there is still whole, with nothing left beside it" "old 1" "$(cat "${T}/full.conf") $(find "${T}" -maxdepth 1 -name 'full.conf*' | wc -l | tr -d ' ')"
 
+echo "=== A preset goes to other computers (chimeraos#7) ==="
+( UMPC_DETECTED=1 UMPC_VENDOR=GPD UMPC_MODEL="Pocket 4" UMPC_PANEL_ORIENTATION=right_side_up UMPC_VIDEO_CONNECTOR=eDP-1 UMPC_FBCON_ROTATE=1 UMPC_ALC287_QUIRK=1 UMPC_GPD_FAN=1
+  preset_export "${T}/gpd.conf" ) >/dev/null 2>&1 || true
+assert_eq "one made on a GPD does not take its panel along" "0 yes" "$(grep -c '^UMPC_' "${T}/gpd.conf" || true) $([[ -s "${T}/gpd.conf" ]] && echo yes)"
+printf "%s\n" "UMPC_DETECTED='1'" "UMPC_PANEL_ORIENTATION='right_side_up'" > "${T}/old-gpd.conf"
+assert_eq "one from an older version: what was found on this computer counts" "0 -" \
+    "$( UMPC_DETECTED=0 UMPC_PANEL_ORIENTATION=""; preset_import "${T}/old-gpd.conf" >/dev/null 2>&1; echo "${UMPC_DETECTED} ${UMPC_PANEL_ORIENTATION:--}" )"
+
 echo ""
 echo "Passed: ${PASS}"
 echo "Failed: ${FAIL}"

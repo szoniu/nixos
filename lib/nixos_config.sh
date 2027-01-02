@@ -375,7 +375,9 @@ _nix_microcode() {
 # attributes that nixos-install materializes.
 #   - Panel rotation: boot.kernelParams (fbcon=rotate + video=...:panel_orientation)
 #   - ALC287 Auto-Mute disable: systemd.services.alc287-unmute (oneshot)
-#   - SDDM X11 greeter rotation: services.xserver.displayManager.setupCommands (xrandr)
+#     The login screen takes it from there as well: SDDM is on Wayland here and draws with
+#     KWin (plasma6.nix), GDM with Mutter. setupCommands with xrandr are for a greeter on
+#     X11, nobody would run them. From the sources of KWin 6.8.4, not tried on a device.
 #   - GPD fan: a comment pointing at gpd-fan-daemon (no auto-install, declarative)
 _nix_umpc() {
     [[ "${UMPC_DETECTED:-0}" == "1" ]] || return 0
@@ -421,32 +423,6 @@ _nix_umpc() {
     '';
   };
 NIX
-    fi
-
-    # SDDM X11 greeter rotation. The kernel panel_orientation quirk rotates the
-    # fbcon console and is honored by Wayland sessions, but SDDM's greeter runs
-    # on Xorg which ignores panel_orientation — so the login screen alone stays
-    # portrait. Rotate it with xrandr via setupCommands. Xorg names the panel
-    # without the DRM suffix (e.g. "eDP" not "eDP-1"), so auto-detect the
-    # connected output. fbcon rotate -> xrandr: 1=right, 2=inverted, 3=left.
-    if [[ -n "${UMPC_FBCON_ROTATE:-}" && "${UMPC_FBCON_ROTATE}" != "0" ]]; then
-        local rot=""
-        case "${UMPC_FBCON_ROTATE}" in
-            1) rot="right" ;;
-            2) rot="inverted" ;;
-            3) rot="left" ;;
-        esac
-        if [[ -n "${rot}" ]]; then
-            cat << NIX
-
-  # Rotate the SDDM X11 greeter to match the UMPC panel (Xorg ignores the
-  # kernel panel_orientation quirk; the Wayland session honors it on its own).
-  services.xserver.displayManager.setupCommands = ''
-    _out=\$(\${pkgs.xorg.xrandr}/bin/xrandr | \${pkgs.gawk}/bin/awk '/ connected/{print \$1; exit}')
-    [ -n "\$_out" ] && \${pkgs.xorg.xrandr}/bin/xrandr --output "\$_out" --rotate ${rot}
-  '';
-NIX
-        fi
     fi
 
     # GPD fan: NixOS is declarative and there is no in-tree gpd-fan-daemon
@@ -498,8 +474,12 @@ NIX
 
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
         local luks_uuid
-        luks_uuid=$(get_uuid "${LUKS_PARTITION:-}") || \
-            die "The UUID of the encrypted partition ${LUKS_PARTITION:-(none is set)} cannot be read, and without it the new system would not find its root. configuration.nix is as it was. Check that the disk is connected and run ./install.sh --resume."
+        if ! luks_uuid=$(get_uuid "${LUKS_PARTITION:-}"); then
+            if [[ "${DRY_RUN:-0}" != "1" ]]; then
+                die "The UUID of the encrypted partition ${LUKS_PARTITION:-(none is set)} cannot be read, and without it the new system would not find its root. configuration.nix is as it was. Check that the disk is connected and run ./install.sh --resume."
+            fi
+            luks_uuid="uuid-of-the-encrypted-partition"    # a dry run has made none
+        fi
         cat << NIX
 
   # LUKS encryption

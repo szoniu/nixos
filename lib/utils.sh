@@ -148,6 +148,9 @@ check_dependencies() {
 is_efi()      { [[ -d /sys/firmware/efi ]]; }
 is_root()     { [[ "$(id -u)" -eq 0 ]]; }
 
+# has_terminal — Is there anybody to ask? The terminal and not stdin: the dialogs read from it
+has_terminal() { { : < /dev/tty; } 2>/dev/null; }
+
 # has_network — Check basic network connectivity
 #
 # Ping is dropped in many networks. So port 443 of the server the installation needs: without

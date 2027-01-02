@@ -54,6 +54,14 @@ assert_contains "Has flakes" "flakes" "${output}"
 assert_contains "Has stateVersion" 'system.stateVersion = "27.05";' "${output}"
 
 echo ""
+echo "=== Test: a panel mounted sideways (GPD Pocket, Chuwi MiniBook X) ==="
+GPD=$(UMPC_DETECTED=1 UMPC_VENDOR=GPD UMPC_MODEL="Pocket 4" UMPC_PANEL_ORIENTATION=right_side_up UMPC_VIDEO_CONNECTOR=eDP-1 UMPC_FBCON_ROTATE=1
+      UMPC_ALC287_QUIRK=0 UMPC_GPD_FAN=0; _write_configuration_nix 27.05)
+assert_contains "The kernel turns the picture" '"video=eDP-1:panel_orientation=right_side_up"' "${GPD}"
+assert_contains "The login screen is on Wayland, KWin asks the kernel" "sddm.wayland.enable = true" "${GPD}"
+assert_not_contains "…so there is nothing of X11 for it, nobody would run that" "xrandr" "${GPD}"
+
+echo ""
 echo "=== Test: a machine with none of the optional devices ==="
 # The way install.sh runs it. Not `|| rc=$?`: that would switch errexit off inside
 # (and so would a check in `if`), and the test would pass with the fault in place.
@@ -92,6 +100,10 @@ get_uuid() { echo "test-uuid-1234"; }
 output=$(_write_configuration_nix 27.05)
 assert_contains "Has LUKS" 'luks.devices' "${output}"
 assert_contains "Has LUKS UUID" "test-uuid-1234" "${output}"
+# A dry run has no container to read it from. In a real one the system would not find its root.
+_no_uuid() { ( DRY_RUN="$1"; get_uuid() { return 1; }; rc=0; out=$(_write_configuration_nix 27.05 2>&1) || rc=$?; echo "${rc} $(grep -c "uuid-of-the-encrypted-partition" <<< "${out}") $(grep -c "cannot be read" <<< "${out}")" ); }
+if [[ "$(_no_uuid 0)" == "1 0 1" ]]; then echo "  PASS: No UUID: stop, and no other one in its place"; (( PASS++ )) || true; else echo "  FAIL: No UUID: stop — got '$(_no_uuid 0)'"; (( FAIL++ )) || true; fi
+if [[ "$(_no_uuid 1)" == "0 1 0" ]]; then echo "  PASS: …a dry run goes on"; (( PASS++ )) || true; else echo "  FAIL: …a dry run goes on — got '$(_no_uuid 1)'"; (( FAIL++ )) || true; fi
 
 echo ""
 echo "=== Test: the release is that of the medium (nixos#7) ==="
