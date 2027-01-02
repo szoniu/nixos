@@ -166,6 +166,7 @@ Po potwierdzeniu installer:
 - ESP nigdy nie jest formatowany
 - systemd-boot automatycznie widzi Windows
 - Wizard do zmniejszania partycji jeśli brak wolnego miejsca (NTFS, ext4, btrfs)
+  **Przed zmniejszaniem zrób kopię danych.** Zmniejszanie przenosi pliki, a przerwane w trakcie (brak prądu) może je uszkodzić, przede wszystkim na NTFS. Windowsa bezpieczniej zmniejszyć w nim samym (Zarządzanie dyskami) i dać instalatorowi wolne miejsce; partycji z BitLockerem inaczej się nie da.
 - Ostrzeżenia o istniejących OS-ach na wybranych partycjach
 
 ## Presety
