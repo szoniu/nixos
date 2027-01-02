@@ -2,13 +2,21 @@
 # tui/disk_select.sh — Disk selection + partition scheme + shrink wizard
 source "${LIB_DIR}/protection.sh"
 
-# _opaque_contents — What to say about a partition nobody can look into
-# Empty for everything else.
+# _opaque_contents <type> — What to say about a partition nobody has looked into
+#
+# Empty for the types detect_installed_oses does look into, and for those with no system in
+# them. All others count, also the ones this list does not know: a part of a RAID or of a ZFS
+# pool looked like any partition with a few files on it.
 _opaque_contents() {
     case "$1" in
+        ""|ext2|ext3|ext4|xfs|btrfs|ntfs|vfat|exfat|swap) ;;
         crypto_LUKS) echo "encrypted data, possibly a whole system" ;;
         LVM2_member) echo "LVM, possibly a whole system" ;;
         BitLocker)   echo "BitLocker, probably Windows" ;;
+        *_member|bcache) echo "part of a RAID or a storage pool, possibly with data on other disks" ;;
+        swsuspend)   echo "the session of a hibernated system" ;;
+        apfs|hfs|hfsplus) echo "macOS" ;;
+        *)           echo "contents unknown, possibly a whole system" ;;
     esac
 }
 
@@ -369,6 +377,15 @@ Install on ${TARGET_DISK}?" \
         dialog_msgbox "No ESP Found" \
             "No existing ESP found. Falling back to auto-partition." || true
         scheme="auto"
+    fi
+
+    # Before the questions about partitions: on a disk like this there are none to show
+    local whole
+    whole=$(_filesystem_without_table "${TARGET_DISK}")
+    if [[ "${scheme}" == "dual-boot" && -n "${whole}" ]]; then
+        dialog_msgbox "No Partition Table" \
+            "${TARGET_DISK} has no partitions: all of it is one filesystem (${whole}).\n\nThere is no free space for a second system on it. Choose another disk,\nor Auto to erase this one." || true
+        return "${TUI_BACK}"
     fi
 
     PARTITION_SCHEME="${scheme}"

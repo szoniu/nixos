@@ -106,7 +106,8 @@ wait_for_block_device() { return 0; }
 sleep() { :; }
 disk_get_partition_used_mib() { echo "${USED_MIB:-1000}"; }
 # A stale signature left in the freed space; must not decide anything
-blkid() { [[ -n "${STALE_SIGNATURE:-}" ]] && echo "${STALE_SIGNATURE}"; return 0; }
+# The old header is on a partition: the disk has a table
+blkid() { [[ -n "${STALE_SIGNATURE:-}" && "${*: -1}" != "${TARGET_DISK}" ]] && echo "${STALE_SIGNATURE}"; return 0; }
 # The kernel's view. udev re-reads the table on its own, and for a moment some
 # partitions are missing: the first list here lacks the last one.
 lsblk() {
