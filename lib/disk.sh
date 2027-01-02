@@ -239,23 +239,56 @@ disk_plan_auto() {
 # Not the total: sfdisk --append uses one area, so two 8 GiB holes are no place
 # for a 10 GiB system.
 disk_get_free_space_mib() {
-    local disk="$1"
-
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         echo "${_DRY_RUN_FREE_SPACE_MIB:-0}"
         return 0
     fi
+    local area; area=$(_largest_free_area "$1")
+    echo "${area##* }"
+}
 
-    local sectors sector_size largest=0
-    sector_size=$(blockdev --getss "${disk}" 2>/dev/null) || sector_size=512
+# _largest_free_area — "<first MiB> <size in MiB>" of the largest area on disk $1 that a
+# new partition can take, counted between whole MiB
+_largest_free_area() {
+    local sector_size room lo=0 hi=0
+    sector_size=$(blockdev --getss "$1" 2>/dev/null) || sector_size=""
+    [[ "${sector_size}" =~ ^[1-9][0-9]*$ ]] || sector_size=512
+    room=$(_mbr_room "$1")
+    case "${room}" in
+        any)  ;;
+        none) echo "0 0"; return 0 ;;
+        *)    read -r lo hi <<< "${room}" ;;
+    esac
+    { sfdisk --list-free "$1" 2>/dev/null || true; } | awk -v per_mib="$(( 1048576 / sector_size ))" -v lo="${lo}" -v hi="${hi}" '
+        NF >= 3 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
+            if (hi > 0 && ($1 + 0 < lo || $1 + $3 > hi)) next
+            first = int(($1 + per_mib - 1) / per_mib); mib = int(($1 + $3) / per_mib) - first
+            if (mib > size) { start = first; size = mib }
+        }
+        END { printf "%d %d\n", start, size }'
+}
 
-    while IFS= read -r line; do
-        local s
-        s=$(echo "${line}" | awk 'NF>=3 && $3 ~ /^[0-9]+$/ {print $3}') || true
-        if [[ -n "${s}" ]] && (( s > largest )); then largest=${s}; fi
-    done < <(sfdisk --list-free "${disk}" 2>/dev/null)
-
-    echo $(( largest * sector_size / 1024 / 1024 ))
+# _mbr_room — Where disk $1 can take one more partition: "any", "none", or
+# "<first sector> <end>" of the extended partition
+#
+# An MBR has four slots. With all of them taken the largest free area can be out of
+# reach, and only the inside of an extended partition is left.
+_mbr_room() {
+    local disk
+    disk=$(readlink -f "$1" 2>/dev/null) || disk="$1"    # -part5 of a link has no number for awk
+    { sfdisk --dump "${disk}" 2>/dev/null || true; } | awk -v disk="${disk}" '
+        $1 == "label:" { mbr = ($2 == "dos") }
+        index($1, disk) == 1 {
+            number = substr($1, length(disk) + 1); sub(/^p/, "", number)
+            if (number + 0 > 4) next
+            taken++; line = $0; gsub(/= +/, "=", line); gsub(/,/, "", line); n = split(line, field, " ")
+            for (i = 1; i <= n; i++) {
+                if (field[i] ~ /^start=/) start = substr(field[i], 7)
+                if (field[i] ~ /^size=/) size = substr(field[i], 6)
+                if (field[i] ~ /^type=0?(5|f|F|85)$/) inside = sprintf("%s %.0f", start, start + size)
+            }
+        }
+        END { print (!mbr || taken < 4) ? "any" : (inside != "" ? inside : "none") }'
 }
 
 # disk_get_partition_size_mib — Get partition size in MiB
@@ -532,6 +565,16 @@ disk_plan_dualboot() {
         fi
     fi
 
+    # Before anything is shrunk for a partition that cannot be created
+    if [[ -z "${ROOT_PARTITION:-}" && "${DRY_RUN:-0}" != "1" ]]; then
+        local room; room=$(_mbr_room "${disk}")
+        if [[ "${room}" == "none" ]]; then
+            die "${disk} has an MBR partition table with all four places taken — nothing has been changed. Delete a partition or use an existing one"
+        elif [[ "${room}" != "any" && "${SHRINK_PARTITION:-}" =~ [^0-9][1-4]$ ]]; then
+            die "All four places in the MBR partition table of ${disk} are taken, so the space from ${SHRINK_PARTITION} could not be used — nothing has been changed"
+        fi
+    fi
+
     if [[ -z "${ROOT_PARTITION:-}" ]]; then
         # The NUMBER of the new partition cannot be known yet and must not be
         # guessed: sfdisk --append takes the first free one. With partitions 1,
@@ -637,12 +680,24 @@ _kernel_sees_table() {
 }
 
 # _reread_partition_table — make the kernel pick up a freshly written table
+#
+# A node called /dev/sda2 proves nothing: it may be the OLD second partition.
+# The error of partprobe used to be ignored, and mkfs would then have run on the
+# old boundaries.
 _reread_partition_table() {
-    # As a whole it is refused while any partition is in use, partx updates them one by one
-    partprobe "${TARGET_DISK}" 2>/dev/null || \
-        blockdev --rereadpt "${TARGET_DISK}" 2>/dev/null || \
-        partx --update "${TARGET_DISK}" 2>/dev/null || \
-        ewarn "The kernel has not read the new partition table of ${TARGET_DISK}: something on it is in use"
+    local try
+    for try in 1 2 3 4 5; do
+        # Re-reading as a whole is refused while any partition is in use, which in
+        # dual-boot can be a mounted ESP. partx updates them one by one.
+        partprobe "${TARGET_DISK}" 2>/dev/null || \
+            blockdev --rereadpt "${TARGET_DISK}" 2>/dev/null || \
+            partx --update "${TARGET_DISK}" 2>/dev/null || true
+        udevadm settle --timeout=5 >/dev/null 2>&1 || true
+        if _kernel_sees_table; then return 0; fi
+        einfo "The kernel does not see the new partition table yet (try ${try})"
+        sleep 1
+    done
+    die "The new partition table is written, but the kernel still uses the old one. Formatting now would hit the wrong places. Reboot the live medium and start again."
 }
 
 # _disk_list_partitions — partitions in the table on disk $1, one node per line
@@ -763,10 +818,16 @@ disk_execute_plan() {
                 || die "Cannot read the partition table of ${TARGET_DISK} — refusing to change it"
             # 1 MiB of slack: aligning the start can cost that much of the space
             # the shrink wizard has just freed.
-            local free_mib
-            free_mib=$(disk_get_free_space_mib "${TARGET_DISK}")
+            local start_mib free_mib
+            read -r start_mib free_mib <<< "$(_largest_free_area "${TARGET_DISK}")"
             if (( free_mib + 1 < NIXOS_MIN_SIZE_MIB )); then
                 die "The largest free area on ${TARGET_DISK} has ${free_mib} MiB, NixOS needs ${NIXOS_MIN_SIZE_MIB} MiB — no partition has been created"
+            fi
+            # On an MBR disk --append takes the first free area, however small, and
+            # turns the GPT type into 0, which means "empty" (void#49)
+            stdin_data="start=${start_mib}MiB, ${stdin_data}"
+            if sfdisk --dump "${TARGET_DISK}" 2>/dev/null | grep '^label: dos' >/dev/null; then
+                stdin_data="start=${start_mib}MiB, type=83"$'\n'
             fi
         fi
 
@@ -797,11 +858,8 @@ disk_execute_plan() {
         fi
     done
 
-    # Ensure kernel recognizes new partitions
-    if [[ "${DRY_RUN}" != "1" ]]; then
-        _reread_partition_table
-        _wait_for_planned_partitions
-    fi
+    # A plan that never wrote a table still has to see its nodes
+    if [[ "${DRY_RUN}" != "1" ]]; then _wait_for_planned_partitions; fi
 
     # mount asks udev what is on a partition (util-linux 2.42), and right after mkfs udev does not know
     if [[ "${DRY_RUN:-0}" != "1" ]]; then udevadm settle --timeout=10 >/dev/null 2>&1 || true; fi

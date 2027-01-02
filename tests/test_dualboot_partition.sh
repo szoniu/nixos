@@ -64,8 +64,6 @@ done
 printf '[ -z "$RESIZE_FAILS" ] || exit 1\n' >> "${STUBS}/resize2fs"
 printf 'exit "${E2FSCK_SAYS:-0}"\n' >> "${STUBS}/e2fsck"
 printf '[ -z "$MKFS_FAILS" ] || exit 1\n' >> "${STUBS}/mkfs.ext4"
-printf '[ -z "$PARTPROBE_FAILS" ] || exit 1\n' >> "${STUBS}/partprobe"
-printf '#!/bin/sh\n[ -z "$REREAD_FAILS" ] || exit 1\n' > "${STUBS}/partx"
 # Smaller after resize2fs, unless a scenario says that it did less than it was asked for
 printf '#!/bin/sh\necho "Block count:              ${EXT4_BLOCKS:-7680000}"\necho "Block size:               4096"\n' > "${STUBS}/dumpe2fs"
 # Says no to a size in its trial run when a scenario wants that
@@ -87,7 +85,25 @@ case "\$*" in
 esac
 STUB
 printf '#!/bin/sh\nexit 0\n' | tee "${STUBS}/mount" > "${STUBS}/umount"
-printf '#!/bin/sh\n[ "$1" != --rereadpt ] || [ -z "$REREAD_FAILS" ] || exit 1\necho 512\n' > "${STUBS}/blockdev"   # sector size
+# The kernel learns the new table from partprobe — unless a scenario says that
+# something keeps the disk busy.
+export SYSFS_BLOCK="${TEST_TMPDIR}/sys"
+cat > "${STUBS}/partprobe" <<STUB
+#!/usr/bin/env bash
+[[ -z "\${KERNEL_BUSY:-}" ]] || exit 1
+rm -rf "${SYSFS_BLOCK}"
+echo "\$(basename "\$0")" >> "${TEST_TMPDIR}/reread"
+"${SFDISK}" --dump "\${!#}" | sed -n 's|^\([^ ]*\) *: *start= *\([0-9]*\), *size= *\([0-9]*\).*|\1 \2 \3|p' | \
+while read -r part start size; do
+    mkdir -p "${SYSFS_BLOCK}/\${part##*/}"
+    echo "\${start}" > "${SYSFS_BLOCK}/\${part##*/}/start"
+    echo "\${size}" > "${SYSFS_BLOCK}/\${part##*/}/size"
+done
+STUB
+# partx does the same, for the case when partprobe refuses because the ESP is mounted
+sed 's|^\[\[ -z.*|[[ -z "\${KERNEL_BUSY:-}" ]] \|\| exit 1|' "${STUBS}/partprobe" > "${STUBS}/partx"
+sed -i 's|^\[\[ -z.*|[[ -z "\${KERNEL_BUSY:-}\${ESP_MOUNTED:-}" ]] \|\| exit 1|' "${STUBS}/partprobe"
+printf '#!/bin/sh\n[ "$1" = --getss ] && { echo 512; exit 0; }\ncase "$1" in --getro) echo 0; exit 0 ;; --setro|--setrw) exit 0 ;; esac\n[ -z "${KERNEL_BUSY:-}${ESP_MOUNTED:-}" ] || { echo "blockdev: ioctl error on BLKRRPART: Device or resource busy" >&2; exit 1; }\n' > "${STUBS}/blockdev"
 # sfdisk is real unless a scenario asks for a failure
 cat > "${STUBS}/sfdisk" <<STUB
 #!/usr/bin/env bash
@@ -129,7 +145,10 @@ lsblk() {
 #   holes   free areas of 8 and 6 GiB
 #   dense   partitions 1, 2, free space after them
 #   full    partitions 1, 3, no free space (3 is to be shrunk)
-export SYSFS_BLOCK="${TEST_TMPDIR}/sys"
+#   mbr     an MBR disk with free areas of 1, 2 and 38 GiB, in that order
+#   mbr3    MBR, three primary partitions and an extended one with 24 GiB free inside;
+#           more is free after it, but there is no place in the table
+#   mbr4    MBR, four primary partitions
 _disk() {
     _layout "$1"
     # What the kernel knows: the same
@@ -141,6 +160,18 @@ _disk() {
 _layout() {
     TARGET_DISK="${TEST_TMPDIR}/dysk"
     rm -f "${TARGET_DISK}" "${TEST_TMPDIR}/kernel-ready"; truncate -s 60G "${TARGET_DISK}"
+    if [[ "$1" == mbr ]]; then
+        printf 'label: dos\nstart=1MiB, size=512MiB\nstart=1537MiB, size=10GiB\nstart=13825MiB, size=8GiB\n' | "${SFDISK}" -q "${TARGET_DISK}"
+        return 0
+    fi
+    if [[ "$1" == mbr3 ]]; then
+        printf 'label: dos\nstart=1MiB, size=512MiB\nsize=512MiB\nsize=512MiB\nsize=25001MiB, type=5\nsize=1GiB\n' | "${SFDISK}" -q "${TARGET_DISK}"
+        return 0
+    fi
+    if [[ "$1" == mbr4 ]]; then
+        printf 'label: dos\nstart=1MiB, size=512MiB\nsize=512MiB\nsize=512MiB\nsize=25GiB\n' | "${SFDISK}" -q "${TARGET_DISK}"
+        return 0
+    fi
     local layout='label: gpt\nstart=1MiB, size=512MiB, name=ESP\n' gone=""
     case "$1" in
         hole)  layout+='size=20GiB\nsize=15GiB, name=deleted\nsize=10GiB, name=someone-else\n'; gone=3 ;;
@@ -164,8 +195,8 @@ _run() {
         unset ROOT_PARTITION LUKS_PARTITION SWAP_PARTITION BOOT_PARTITION SHRINK_PARTITION
         PARTITION_SCHEME=dual-boot ESP_PARTITION="${TARGET_DISK}1" ESP_REUSE=yes
         FILESYSTEM="${FS:-ext4}" SWAP_TYPE=none DISK_ACTIONS=() DISK_STDIN=() DRY_RUN=0
-        if [[ "$1" == full ]]; then
-            SHRINK_PARTITION="${TARGET_DISK}3" SHRINK_PARTITION_FSTYPE="${SHRINK_FS-ext4}" SHRINK_NEW_SIZE_MIB=30000
+        if [[ "$1" == full || -n "${SHRINK:-}" ]]; then
+            SHRINK_PARTITION="${TARGET_DISK}${SHRINK:-3}" SHRINK_PARTITION_FSTYPE="${SHRINK_FS-ext4}" SHRINK_NEW_SIZE_MIB=30000
         fi
         ENCRYPTION=none; if [[ -n "${LUKS:-}" ]]; then ENCRYPTION=luks; fi
         if [[ -n "${BUSY:-}" ]]; then MAPPER_DIR="${TEST_TMPDIR}/busy"; fi
@@ -199,6 +230,27 @@ assert_eq "partition 3 shrunk first: the new partition is 2" \
     "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "$(_run full)"
 assert_eq "and 3 has the requested size" "$(( 30000 * 2048 ))" \
     "$("${SFDISK}" --dump "${TEST_TMPDIR}/dysk" | sed -n 's|.*/dysk3 :.*size= *\([0-9]*\).*|\1|p')"
+
+# On an MBR disk sfdisk takes the first area that is free, not the largest, and it
+# does not know the GPT type: the partition got type 0, "empty".
+assert_eq "MBR: the largest free area, whichever comes first" "mkfs.ext4 dysk4|ROOT=dysk4 LUKS=" "$(_run mbr)"
+assert_eq "... all of it, as a Linux partition" "start=22017MiB size=39423MiB type=83" \
+    "$("${SFDISK}" --dump "${TEST_TMPDIR}/dysk" | sed -n 's|.*/dysk4 : start= *\([0-9]*\), size= *\([0-9]*\), type=\(.*\)|\1 \2 \3|p' | awk '{ printf "start=%dMiB size=%dMiB type=%s", $1/2048, $2/2048, $3 }')"
+
+assert_eq "MBR with four places taken: inside the extended partition" "mkfs.ext4 dysk6|ROOT=dysk6 LUKS=" "$(_run mbr3)"
+assert_eq "... up to its very end, whatever the number of the last sector looks like" "3145729 54349824" \
+    "$(_disk mbr3 >/dev/null; _mbr_room "${TARGET_DISK}" | awk '{ print $1 - 2047, $2 }')"
+assert_eq "MBR with four places taken and no extended one: stop" "ABORTED" "$(_run mbr4)"
+assert_eq "... before anything is changed" "said why, partitions: 4" "$(_refused "all four places taken")"
+assert_eq "... also before shrinking for a partition with no place" "ABORTED" "$(SHRINK=4 _run mbr3)"
+assert_eq "... with a reason" "said why, partitions: 5" "$(_refused "could not be used")"
+
+assert_eq "a disk named by a link (/dev/disk/by-id): the same answers" "none inside" \
+    "$(_link() { _disk "$1" >/dev/null; ln -sfn "${TARGET_DISK}" "${TEST_TMPDIR}/by-id"; _mbr_room "${TEST_TMPDIR}/by-id"; }; echo "$(_link mbr4) $([[ "$(_link mbr3)" =~ ^[0-9]+\ [0-9]+$ ]] && echo inside)")"
+
+# 1 GiB + 100 sectors free from sector 100: what is left after aligning the start
+assert_eq "free space is counted from the aligned start" "1 1023" \
+    "$(sfdisk() { printf '%s\n' "Start End Sectors Size" "100 2097251 2097152 1G"; }; _largest_free_area /dev/x)"
 
 # ---------------------------------------------------------------------------
 echo "=== Dual-boot with LUKS: the container goes on the new partition ==="
@@ -370,8 +422,10 @@ assert_eq "and it goes on" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "${_out}"
 # After a power cut e2fsck finds something to mend, and its 1 means "mended"
 assert_eq "e2fsck has mended something: goes on" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "$(export E2FSCK_SAYS=1; _run full)"
 # Something else on the disk is in use, as a mounted ESP is: partprobe says so with an error
-assert_eq "partprobe ends with an error: goes on" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "$(export PARTPROBE_FAILS=1; _run full)"
-assert_eq "and no other way works: it is said" "1" "$( (export PARTPROBE_FAILS=1 REREAD_FAILS=1; _run full) >/dev/null; grep -c "has not read the new partition table" "${TEST_TMPDIR}/out" | sed 's/^[1-9].*/1/')"
+assert_eq "partprobe ends with an error: goes on" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "$(ESP_MOUNTED=1 _run full)"
+# The old second partition has the name of the new one: mkfs on the old boundaries
+assert_eq "the kernel keeps the old table: abort, nothing formatted" "ABORTED" "$(KERNEL_BUSY=1 _run hole)"
+assert_eq "... with a reason" "said why, partitions: 4" "$(_refused "still uses the old one")"
 assert_eq "e2fsck could not mend it: stops" "ABORTED" "$(export E2FSCK_SAYS=4; _run full)"
 assert_eq "and the table is as it was" "${_before}" "$(_sizes)"
 
