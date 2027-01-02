@@ -55,7 +55,7 @@ for name in ext4 btrfs xfs gnome luks luks-btrfs dual dual-luks dual-existing du
     assert_eq "${name}: to the last phase, the config as it was, nothing left behind" "0 1 same 0" "$(cat "${T}/${name}.result")"
 done
 assert_eq "no program that changes anything was called" "" "$(grep -v -- "--version$" "${T}/calls" 2>/dev/null | sort -u)"
-assert_eq "nobody says that a system was installed" 0 "$(cat "${T}"/*/said | grep -ci 'successfully installed\|Installed gum')"
+assert_eq "nobody says that a system was installed" 0 "$(cat "${T}"/*/said | grep -ci 'successfully installed\|installed successfully\|Installed gum')"
 assert_eq "…the last message is that it was a dry run" 1 "$(grep -c 'Dry Run Finished' "${T}/ext4/said")"
 
 # A message counts as read there and a menu as "back": it went round between two screens for ever

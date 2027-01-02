@@ -100,6 +100,10 @@ get_uuid() { echo "test-uuid-1234"; }
 output=$(_write_configuration_nix 27.05)
 assert_contains "Has LUKS" 'luks.devices' "${output}"
 assert_contains "Has LUKS UUID" "test-uuid-1234" "${output}"
+# A dry run has no container to read it from. In a real one the system would not find its root.
+_no_uuid() { ( DRY_RUN="$1"; get_uuid() { return 1; }; rc=0; out=$(_write_configuration_nix 27.05 2>&1) || rc=$?; echo "${rc} $(grep -c "uuid-of-the-encrypted-partition" <<< "${out}") $(grep -c "cannot be read" <<< "${out}")" ); }
+if [[ "$(_no_uuid 0)" == "1 0 1" ]]; then echo "  PASS: No UUID: stop, and no other one in its place"; (( PASS++ )) || true; else echo "  FAIL: No UUID: stop — got '$(_no_uuid 0)'"; (( FAIL++ )) || true; fi
+if [[ "$(_no_uuid 1)" == "0 1 0" ]]; then echo "  PASS: …a dry run goes on"; (( PASS++ )) || true; else echo "  FAIL: …a dry run goes on — got '$(_no_uuid 1)'"; (( FAIL++ )) || true; fi
 
 echo ""
 echo "=== Test: the release is that of the medium (nixos#7) ==="
