@@ -75,7 +75,12 @@ echo "=== Test: configuration.nix (AMD, no NVIDIA) ==="
 GPU_VENDOR="amd"; GPU_DRIVER="amdgpu"; GPU_NVIDIA_OPEN="no"
 ENABLE_SSH="no"; ENABLE_FLATPAK="no"
 output=$(_write_configuration_nix 27.05)
-assert_contains "Has amdvlk" "amdvlk" "${output}"
+assert_contains "AMD: OpenCL" "rocmPackages.clr.icd" "${output}"
+# Gone from NixOS. With one of them in the file nixos-install stops, and the disk is erased by then.
+# tests/e2e/options.sh asks a real medium about all the others.
+assert_not_contains "AMD: no amdvlk, removed in 25.11" "amdvlk" "${output}"
+assert_not_contains "GNOME: no gdm.wayland, removed with GNOME 50" "gdm.wayland" "$(DESKTOP_TYPE=gnome; _write_configuration_nix 27.05)"
+assert_not_contains "ASUS: no user service of asusd, removed too" "enableUserService" "$(ENABLE_ASUSCTL=yes; _write_configuration_nix 27.05)"
 # Asercja celuje w REALNĄ konfigurację NVIDIA, nie w dowolne wystąpienie słowa.
 # Poprzednia wersja szukała gołego "nvidia" w całym wyjściu i łapała
 # bezwarunkowy komentarz przy allowUnfree ("needed for NVIDIA drivers..."),

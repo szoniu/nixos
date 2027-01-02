@@ -615,7 +615,6 @@ _nix_desktop() {
         cat << 'NIX'
   # --- Desktop: GNOME ---
   services.displayManager.gdm.enable = true;
-  services.displayManager.gdm.wayland = true;
   services.desktopManager.gnome.enable = true;
 
   # XDG portal for Wayland
@@ -710,7 +709,6 @@ NIX
   # --- GPU: AMD ---
   hardware.graphics.enable = true;
   hardware.graphics.extraPackages = with pkgs; [
-    amdvlk
     rocmPackages.clr.icd
   ];
 NIX
@@ -869,7 +867,6 @@ NIX
 
   # ASUS ROG/TUF support
   services.asusd.enable = true;
-  services.asusd.enableUserService = true;
 NIX
     fi
 

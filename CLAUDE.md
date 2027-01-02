@@ -78,7 +78,7 @@ Ten moduł generuje `configuration.nix` z wyborów TUI. Składa się z:
 - `_nix_locale()` — timezone, locale, keymap
 - `_nix_users()` — user z grupami
 - `_nix_desktop()` — Plasma 6, SDDM, printing, bluetooth
-- `_nix_gpu()` — NVIDIA (proprietary/open + PRIME offload), AMD (amdvlk), Intel
+- `_nix_gpu()` — NVIDIA (proprietary/open + PRIME offload), AMD (RADV z Mesy, OpenCL), Intel
 - `_nix_audio()` — PipeWire
 - `_nix_packages()` — systemPackages z extras + extra_packages
 - `_nix_hyprland()` — Hyprland ecosystem (`programs.hyprland.enable`, xwayland)
@@ -248,6 +248,7 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **Odpowiedź `dialog_yesno` ma trzy wartości:** 0 tak, 1 nie, wyżej Esc, czyli „wstecz”. `&& x || y` i `if … else` robią z Esc „nie”: tak wyłączało się szyfrowanie. Nigdy w `$(…)`, okno rysuje na stdout. Funkcja, która pokazuje okno, oddaje wynik zmienną, nie przez stdout.
 - **Czego dysk nie mówi, o to się pyta:** partycja swap dopiero po „tak”, chyba że na dysku nie ma niczego poza naszym rootem, ESP i swapem (`_disk_is_ours`; zaszyfrowany sąsiad nie ma nazwy, a swap ma), subwolumin spoza układu z pytaniem o punkt montowania (puste = zostaw), a brak swapu przed jego fazą to „nie wiadomo”, nie `none`. Inny system na tym samym dysku znaczy dual-boot (`scheme_from_neighbours`).
 - **Po odcięciu prądu magazyn Nix może mieć puste pliki pod ważnymi ścieżkami** (void#57), a `nixos-install` do ważnych nie zagląda. `_repair_interrupted_store` przed wznowionym `nixos-install` sprawdza i naprawia cały magazyn. Gdy czegoś nie da się naprawić, opróżnia `/nix` systemu docelowego, ale WYŁĄCZNIE gdy magazyn założyła ta instalacja (znacznik `NEW_STORE_ON_TARGET`): w `@nix` zachowanym po wcześniejszym NixOS są generacje, których nikt już nie pobierze. Skrypt GRUB-a pomija jądro, gdy plik o tej nazwie leży już w `/boot/kernels`: uszkodzone podmienia PO instalacji `_mend_kernels`. Nie kasować ich wcześniej: plik o tej nazwie może być dobrym jądrem innego NixOS na tej samej partycji EFI.
+- **Opcja albo pakiet usunięty z NixOS zatrzymuje `nixos-install`, a dysk jest już wtedy skasowany.** Na nośniku 27.05 nie dało się przez to zainstalować niczego z kartą AMD (`amdvlk`), z GNOME (`gdm.wayland`) ani z asusctl (`asusd.enableUserService`). Testy na komputerze bez Nix tego nie widzą: po nowym wydaniu uruchom na jego nośniku `tests/e2e/options.sh`.
 - **Kopie hashy haseł po przerwanym `passwd` albo aktywacji** (`shadow.cioXXXXXX`, `.tempXXXXX`) sprząta `_drop_account_leftovers`.
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwolumenie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
@@ -275,6 +276,7 @@ bash tests/test_luks_container.sh  # Czyj jest kontener: stary nagłówek, zaję
 bash tests/test_interrupted_store.sh # Magazyn Nix, jądra na EFI i kopie hashy po odcięciu prądu
 bash tests/test_untouched.sh       # Zaglądanie na cudze partycje niczego nie zapisuje
 bash tests/test_void47.sh        # Z listy void#47: etykieta dysku, utrata terminala, sieć bez pinga, błąd zapisu ESP, root zamontowany wcześniej
+bash tests/e2e/options.sh          # TYLKO na nośniku NixOS: czy to wydanie przyjmuje configuration.nix dla każdego wyboru z kreatora (ok. pół minuty)
 bash tests/e2e/look.sh             # TYLKO w maszynie testowej, jako root: sumy ext4, xfs, btrfs i ntfs po zaglądaniu
 bash tests/test_gum_keys.sh        # Enter przed narysowaniem okna gum, stan terminala po wyjściu
 bash tests/test_bundled_gum.sh     # Skąd jest uruchamiany gum: nowy katalog w każdym przebiegu, PATH bez zmian, sprzątanie
