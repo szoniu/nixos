@@ -182,7 +182,7 @@ _finished_systems() {
 _confirm_over_finished() {
     [[ "${MODE:-}" == "install" && "${DRY_RUN:-0}" != "1" ]] || return 0
     local found answer=""
-    found=$(_finished_systems)
+    found=$(_finished_systems; esp_system_lost)
     [[ -n "${found}" ]] || return 0
     if [[ "${NON_INTERACTIVE:-0}" != "1" ]]; then
         answer=$(dialog_inputbox "Finished System Found" \

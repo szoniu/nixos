@@ -593,6 +593,59 @@ disk_plan_dualboot() {
     einfo "Dual-boot plan generated"
 }
 
+# --- What the shared ESP loses ---
+
+# _other_nixos_here — Is there a NixOS besides the new root, or something nobody can look into?
+#
+# Looked for now with --install: its file has no list, or an old one. Closed containers and
+# pools count, a whole NixOS is in there often enough.
+_other_nixos_here() {
+    (
+        local part fstype list
+        if [[ "${MODE:-}" == "install" ]]; then detect_installed_oses >/dev/null 2>&1 || true; fi
+        for part in "${!DETECTED_OSES[@]}"; do
+            # This one is replaced, so its kernels are no loss
+            if is_on_partition "${ROOT_PARTITION:-}" "${part}"; then continue; fi
+            case "${DETECTED_OSES[${part}]}" in *NixOS*|*Unreadable*) exit 0 ;; esac
+        done
+        list=$(lsblk -lnpo PATH,FSTYPE 2>/dev/null) || exit 0
+        while read -r part fstype; do
+            case "${fstype}" in
+                crypto_LUKS|*_member|bcache|bcachefs)
+                    if ! same_device "${part}" "${ROOT_PARTITION:-}" && ! is_on_partition "${ROOT_PARTITION:-}" "${part}"; then exit 0; fi ;;
+            esac
+        done <<< "${list}"
+        exit 1
+    )
+}
+
+# esp_system_lost — Which system on the shared ESP would the new boot loader keep from starting?
+#
+# The ESP is /boot here. What installs the boot loader takes all kernels on it for its own and
+# deletes those of every other NixOS: GRUB those in kernels/, systemd-boot those in EFI/nixos
+# and the entries. Measured with systemd-boot (02.01.2027): the first NixOS was gone from the
+# menu, and the summary had promised to keep it. Only its own kind, so the other boot loader is
+# a way out. Prints nothing when nobody loses anything.
+esp_system_lost() {
+    local part="${ESP_PARTITION:-}" dir other="" found=""
+    if [[ "${PARTITION_SCHEME:-auto}" == "auto" || -z "${part}" || "${_KEEP_DISK:-0}" == "1" ]]; then return 0; fi
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/nixos-esp.XXXXXX") || return 0
+    if mount_untouched "${part}" vfat "${dir}"; then
+        if [[ "${BOOTLOADER_TYPE:-systemd-boot}" == "grub" ]]; then
+            if compgen -G "${dir}/kernels/*" >/dev/null; then found=1; fi
+            if ! compgen -G "${dir}/EFI/nixos/*" >/dev/null; then other="systemd-boot"; fi
+        else
+            if compgen -G "${dir}/EFI/nixos/*" >/dev/null || compgen -G "${dir}/loader/entries/nixos-*.conf" >/dev/null; then found=1; fi
+            if ! compgen -G "${dir}/kernels/*" >/dev/null; then other="GRUB"; fi
+        fi
+        release_untouched "${dir}" || true
+    fi
+    rmdir "${dir}" 2>/dev/null || true
+    if [[ -n "${found}" ]] && _other_nixos_here; then
+        echo "${part}: another NixOS starts from it, its kernels would be deleted (${other:+choose ${other}, or }use another ESP)"
+    fi
+}
+
 # --- Phase 2: Execution ---
 
 # release_mountpoint — Unmount whatever an earlier attempt left at MOUNTPOINT
