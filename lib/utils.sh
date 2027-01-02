@@ -148,6 +148,9 @@ check_dependencies() {
 is_efi()      { [[ -d /sys/firmware/efi ]]; }
 is_root()     { [[ "$(id -u)" -eq 0 ]]; }
 
+# has_terminal — Is there anybody to ask? The terminal and not stdin: the dialogs read from it
+has_terminal() { { : < /dev/tty; } 2>/dev/null; }
+
 # has_network — Check basic network connectivity
 #
 # Ping is dropped in many networks. So port 443 of the server the installation needs: without
@@ -524,6 +527,22 @@ is_on_partition() {
     [[ -n "$1" && -n "$2" ]] || return 1
     same_device "$1" "$2" || \
         lsblk -nsrpo NAME "$1" 2>/dev/null | grep -xF -- "$2" >/dev/null
+}
+
+# disk_identity <disk> — What a disk is, whatever its name is today: size, model, serial number
+#
+# From sysfs, where everybody may read it and every live medium has it. Nothing when the disk is
+# not there.
+disk_identity() {
+    local sys="${SYSFS_BLOCK:-/sys/class/block}" name file value id=""
+    name=$(readlink -f "$1" 2>/dev/null) || name="$1"
+    name="${name##*/}"
+    for file in size serial wwid device/model device/name device/serial device/wwid device/cid; do
+        value=""
+        { read -r value < "${sys}/${name:-none}/${file}"; } 2>/dev/null || true
+        if [[ -n "${value}" ]]; then id+="${id:+_}${value}"; fi
+    done
+    printf '%s' "${id}" | LC_ALL=C tr -cs 'A-Za-z0-9.-' '_'
 }
 
 # same_device — do two paths name the same device?

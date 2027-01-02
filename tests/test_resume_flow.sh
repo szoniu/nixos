@@ -250,6 +250,58 @@ _summary() {
 assert_eq "no talk of erasing, and the filesystem that is on the disk" "Installation Summary|ask: Resume Installation xfs" "$(_summary /dev/dysk5)"
 assert_eq "a new installation is confirmed as before" "Installation Summary|WARNING|type: Confirm Installation ext4" "$(_summary "")"
 
+echo "=== --install with a file that cannot be installed ==="
+# The wizard checks its answers, a file went straight to the disk. _gate <line>... — how far it gets
+_gate() {
+    printf '%s\n' "USERNAME='jan'" "USER_PASSWORD_SET='yes'" "$@" > "${T}/gate.conf"
+    { _installer 'take_lock() { :; }; init_dialog() { :; }; run_post_install() { :; }; is_root() { :; }
+        screen_progress() { echo "STARTS ${PARTITION_SCHEME:-auto}"; }; main "$@"' --install --config "${T}/gate.conf" --non-interactive ${DRY:-} || true; } | tee "${T}/gate.out" |
+        grep -oE 'STARTS .*|PARTITION_SCHEME=.[A-Za-z]*|PARTITION_SCHEME is required|[A-Z_]+ is required but not set|ENCRYPTION=.[a-zA-Z]*|cannot be installed as it is. Nothing was changed' | paste -sd'|' -
+}
+_named=("ROOT_PARTITION='/dev/x2'" "ESP_PARTITION='/dev/x1'" "TARGET_DISK='/dev/x'")
+_stop="cannot be installed as it is. Nothing was changed"
+assert_eq "manual, with its partitions: goes on" "STARTS manual" "$(_gate "PARTITION_SCHEME='manual'" "${_named[@]}")"
+assert_eq "a slip in the scheme switched every check off, and the system was installed over another one" "PARTITION_SCHEME='Manual|${_stop}" "$(DRY=--dry-run _gate "PARTITION_SCHEME='Manual'" "${_named[@]}")"
+assert_eq "a partition named, no scheme: the whole disk was erased" "PARTITION_SCHEME is required|${_stop}" "$(DRY=--dry-run _gate "${_named[@]}")"
+assert_eq "…also only the encrypted one" "PARTITION_SCHEME is required|${_stop}" "$(DRY=--dry-run _gate "TARGET_DISK='/dev/x'" "LUKS_PARTITION='/dev/x2'")"
+assert_eq "manual without its root" "ROOT_PARTITION is required but not set|${_stop}" "$(_gate "PARTITION_SCHEME='manual'" "ESP_PARTITION='/dev/x1'")"
+assert_eq "a slip in the encryption gave a disk without any" "ENCRYPTION='YES|${_stop}" "$(DRY=--dry-run _gate "TARGET_DISK='/dev/x'" "ENCRYPTION='YES'")"
+assert_eq "no disk" "TARGET_DISK is required but not set|${_stop}" "$(_gate "KEYMAP='pl'")"
+# Saved after an earlier attempt: the root is the container, and that is closed now
+_gate "PARTITION_SCHEME='dual-boot'" "ESP_PARTITION='/dev/x1'" "ESP_REUSE='no'" "TARGET_DISK='/dev/x'" "ENCRYPTION='luks'" "ROOT_PARTITION='/dev/mapper/cryptroot'" "LUKS_PARTITION='/dev/x2'" > /dev/null
+assert_eq "encrypted: looked for is the partition, not the closed container" "LUKS_PARTITION='/dev/x2'" \
+    "$(grep -oE "(ROOT|LUKS)_PARTITION='[^']*'" "${T}/gate.out" | sort -u | paste -sd' ' -)"
+_gate "PARTITION_SCHEME='dual-boot'" "ESP_PARTITION='/dev/x1'" "ESP_REUSE='no'" "TARGET_DISK='/dev/x'" "ENCRYPTION='luks'" "ROOT_PARTITION='/dev/mapper/cryptroot'" > /dev/null
+assert_eq "…and when the file does not say which one that is" "LUKS_PARTITION is required" "$(grep -oE "LUKS_PARTITION is required" "${T}/gate.out" | head -1)"
+# A file of --configure, used after a reboot: /dev/x can be another disk by then, and it was erased
+mkdir -p "${T}/sysfs/x/device"; echo 2000 > "${T}/sysfs/x/size"; echo "Photo Disk 2" > "${T}/sysfs/x/device/model"; export SYSFS_BLOCK="${T}/sysfs"
+_gate "TARGET_DISK='/dev/x'" "TARGET_DISK_ID='1000_Old-SSD'" > /dev/null
+assert_eq "the name is that of another disk now" "is another disk now: this file was made for 1000_Old-SSD, and here is 2000_Photo_Disk_2" "$(grep -oE "is another disk now: [^.]*" "${T}/gate.out" | head -1)"
+assert_eq "…the same disk: goes on" "STARTS auto" "$(DRY=--dry-run _gate "TARGET_DISK='/dev/x'" "TARGET_DISK_ID='2000_Photo_Disk_2'")"
+assert_eq "what is saved says which disk was meant" "TARGET_DISK_ID='2000_Photo_Disk_2'" \
+    "$(SAVED="${T}/saved.conf" _installer 'TARGET_DISK=/dev/x; config_save "${SAVED}"' > /dev/null || true; grep TARGET_DISK_ID "${T}/saved.conf" || true)"
+assert_eq "…and a file without a disk says nothing" "KEYMAP='pl'" "$(SAVED="${T}/saved.conf" _installer 'TARGET_DISK="" TARGET_DISK_ID=old KEYMAP=pl; config_save "${SAVED}"' > /dev/null || true; grep -E 'KEYMAP|TARGET_DISK_ID' "${T}/saved.conf" || true)"
+assert_eq "what else is not in the file has its default" "STARTS auto" "$(DRY=--dry-run _gate "TARGET_DISK='/dev/x'")"
+
+echo "=== --install with a file that has no account ==="
+# As the presets of this repository. _account <what the screen for the account does> <line>... — how far it gets
+_account() {
+    local screen="$1"; shift
+    printf '%s\n' "PARTITION_SCHEME='manual'" "${_named[@]}" "$@" > "${T}/gate.conf"
+    { _installer 'take_lock() { :; }; init_dialog() { :; }; run_post_install() { :; }; dialog_msgbox() { :; }; is_root() { :; }; has_terminal() { [[ -z "${ALONE:-}" ]]; }
+        screen_user_config() { echo ASKED; '"${screen}"'; }
+        screen_progress() { echo "STARTS ${USERNAME:-nobody} root=${ROOT_PASSWORD_SET:-no} user=${USER_PASSWORD_SET:-no}"; }; main "$@"' --install --config "${T}/gate.conf" ${ALONE:-} || true; } |
+        grep -oE 'ASKED|STARTS .*|no account in it|Nothing was changed' | paste -sd' ' -
+}
+_ask() { NON_INTERACTIVE=0 _account "$@"; }
+_answers="USERNAME=ewa USER_PASSWORD_SET=yes"
+assert_eq "asked before the disk is touched, and it goes on with the answers" "ASKED STARTS ewa root=no user=yes" "$(_ask "${_answers}" "KEYMAP='pl'")"
+assert_eq "a user nobody will be asked a password for is no account either" "ASKED STARTS ewa root=no user=yes" "$(_ask "${_answers}" "USERNAME='jan'")"
+assert_eq "given up: nothing happens" "ASKED Nothing was changed" "$(_ask "return 1" "KEYMAP='pl'")"
+assert_eq "nobody to ask: stops" "no account in it Nothing was changed" "$(ALONE=--non-interactive _account : "KEYMAP='pl'")"
+assert_eq "a user with a password: no question" "STARTS jan root=no user=yes" "$(_ask : "USERNAME='jan'" "USER_PASSWORD_SET='yes'")"
+assert_eq "root alone can log in too" "STARTS nobody root=yes user=no" "$(_ask : "ROOT_PASSWORD_SET='yes'")"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

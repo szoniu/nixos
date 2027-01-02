@@ -269,6 +269,47 @@ _adopt_found_installation() {
     config_save "${CONFIG_FILE}"
 }
 
+# _nobody_can_log_in — Is there neither a user with a password nor root with one?
+#
+# The passwords themselves are asked for at the end, by passwd. Here it is only whether they will be.
+_nobody_can_log_in() {
+    [[ ! ( -n "${USERNAME:-}" && "${USER_PASSWORD_SET:-}" == "yes" ) && "${ROOT_PASSWORD_SET:-}" != "yes" ]]
+}
+
+# require_account <file> — --install goes past the screen that asks for it
+#
+# The presets of this repository have no account. The disk was erased, no password was asked
+# for, and nobody could log in to the finished system. What is answered here stays in memory
+# and in the copy on the new system: the file is somebody's preset.
+require_account() {
+    if [[ "${DRY_RUN}" == "1" ]] || ! _nobody_can_log_in; then return 0; fi
+    # Without a terminal every question would answer itself
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]] || ! has_terminal; then
+        die "$1 has no account in it (${ACCOUNT_VARS[*]}), so nobody could log in to the new system. Nothing was changed. On a terminal, without --non-interactive, the installer asks for it."
+    fi
+    dialog_msgbox "No Account in This File" \
+        "$1\nnames nobody who will get a password.\n\nThe next questions are about that. Nothing is changed on the disk before they are answered." || true
+    local tries
+    for tries in 1 2 3; do
+        screen_user_config || die "Without an account nobody could log in. Nothing was changed."
+        # Enter in an empty field leaves it empty
+        if ! _nobody_can_log_in; then return 0; fi
+    done
+    die "There is still nobody who could log in. Nothing was changed."
+}
+
+# require_valid_config <file> — Stop at a config that --install cannot use
+#
+# The wizard looks at the answers before its last question, a file goes straight to the disk.
+# With PARTITION_SCHEME='Manual' nothing was formatted and nothing refused, and the system was
+# installed over the one on ROOT_PARTITION.
+require_valid_config() {
+    local problems line
+    if problems=$(validate_config file); then return 0; fi
+    while IFS= read -r line; do eerror "${line}"; done <<< "${problems}"
+    die "$1 cannot be installed as it is. Nothing was changed. Put that right in the file, or answer the questions of ./install.sh"
+}
+
 # --- Entry point ---
 main() {
     # A dry run may go on next to a real installation: it has files of its own. Only
@@ -316,6 +357,8 @@ main() {
             config_load "${CONFIG_FILE}"
             deserialize_detected_oses
             init_dialog
+            require_valid_config "${CONFIG_FILE}"
+            require_account "${CONFIG_FILE}"
             screen_progress
             run_post_install
             ;;
