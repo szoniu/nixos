@@ -285,9 +285,18 @@ _gum_style_box() {
 
 # --- Primitives ---
 
+# _nobody_to_see <title> <text> — Is there no terminal to draw a window on? Then it is printed.
+# gum draws on /dev/tty: without one the last window ended a finished installation with an
+# error, although --non-interactive says that nobody is there.
+_nobody_to_see() {
+    if has_terminal; then return 1; fi
+    printf '%s\n%s\n' "$(dialog_text "$1")" "$(dialog_text "$2")"
+}
+
 # dialog_infobox — Display a message without waiting for input (returns immediately)
 dialog_infobox() {
     local title="$1" text="$2"
+    if _nobody_to_see "${title}" "${text}"; then return 0; fi
     if [[ "${DIALOG_CMD}" == "gum" ]]; then
         printf '\033[H\033[2J' >/dev/tty
         _gum_backtitle
@@ -303,6 +312,7 @@ dialog_infobox() {
 # dialog_msgbox — Display a message box
 dialog_msgbox() {
     local title="$1" text="$2"
+    if _nobody_to_see "${title}" "${text}"; then return 0; fi
     if [[ "${DIALOG_CMD}" == "gum" ]]; then
         printf '\033[H\033[2J' >/dev/tty
         _gum_backtitle

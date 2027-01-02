@@ -252,6 +252,9 @@ SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 - **„Nic nie znaleziono” znaczy, że naprawdę niczego nie ma.** Systemu szuka się w każdym subwolumenie btrfs (`_os_releases`), nie według listy nazw. Czego nie da się przeczytać, jest w `UNREADABLE_PARTITIONS` i wymaga `ERASE`, jak LUKS.
 - **Testy zaślepiają polecenia** (`lsblk`, `mount`, `findmnt`, `blkid`), nie funkcje instalatora, i w kodzie nie ma gałęzi „tylko dla testów”: osobna droga ukrywała błędy samego montowania.
 
+- **Jak zamontowany jest ekran, mówi komputer, nie plik:** `screen_progress` zawsze woła `detect_umpc`, a `UMPC_*` są w `PRESET_HW_VARS`. Ekranu logowania nie obraca się osobno: SDDM jest tu na Waylandzie i rysuje KWinem, a ten bierze `panel_orientation` z jądra. `setupCommands` i `xrandr` działają tylko z X11. Na prawdziwym GPD niesprawdzone.
+- **Bez terminala okna informacyjne są wypisywane** (`_nobody_to_see`), a kreator nie startuje.
+
 - **O wszystko pyta `_gum_ask`** (`lib/dialog.sh`): na czas okna wyłącza zamianę Entera na znak nowej linii (`stty -icrnl`), bo Enter wciśnięty przed narysowaniem okna przesuwał wybór w dół (void#54). Stan terminala wraca po każdym wyjściu, przy Ctrl-C przez `restore_terminal` w pułapce wyjścia. Klawisz w głównej powłoce czyta tylko `_gum_read_key` w podpowłoce: `read -s` przerwane przez Ctrl-C przywraca stan bez echa już po tej pułapce.
 
 ## Testy
@@ -261,6 +264,7 @@ bash tests/test_config.sh          # Config round-trip
 bash tests/test_config_values.sh   # Konfiguracja i preset są czytane, nigdy wykonywane
 bash tests/test_kept_configuration.sh # Kopia configuration.nix: ręczne zmiany, dowiązanie, zajęta nazwa, odcięty prąd, pełny dysk
 bash tests/test_disk.sh            # Disk planning
+bash tests/test_dry_run.sh         # --dry-run we wszystkich układach dysku do końca, bez terminala i bez jednego zapisu
 bash tests/test_nixos_config.sh    # configuration.nix generation
 bash tests/test_infer_config.sh    # Config inference from installed system
 bash tests/test_hybrid_gpu.sh      # Hybrid GPU + recommendation

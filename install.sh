@@ -180,6 +180,7 @@ fi
 # --- Main functions ---
 
 run_configuration_wizard() {
+    has_terminal || die "The wizard needs a terminal. Over ssh: ssh -t. To install from a file: ./install.sh --install --config FILE"
     init_dialog
     if [[ "${MODE}" == "resume" ]]; then resume_remember; fi
     register_wizard_screens \
@@ -245,16 +246,23 @@ run_post_install() {
 
     unmount_filesystems
 
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        dialog_msgbox "Dry Run Finished" \
+            "Nothing was installed and no disk was changed.\n\nWhat would have been done: ${LOG_FILE}" || true
+        return 0
+    fi
+
+    # Esc on this window is no error
     dialog_msgbox "Installation Complete" \
         "NixOS has been successfully installed!\n\n\
 Remove the installation media and reboot.\n\n\
 After first boot, log in and run:\n\
   sudo nixos-rebuild switch\n\
 to apply any configuration changes.\n\n\
-Log: ${LOG_FILE}"
+Log: ${LOG_FILE}" || true
 
-    if dialog_yesno "Reboot" "Reboot now?"; then
-        [[ "${DRY_RUN}" != "1" ]] && reboot || einfo "[DRY-RUN] Would reboot"
+    if [[ "${NON_INTERACTIVE:-0}" != "1" ]] && has_terminal && dialog_yesno "Reboot" "Reboot now?"; then
+        reboot
     else
         einfo "Reboot manually when ready."
     fi

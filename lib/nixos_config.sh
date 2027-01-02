@@ -474,8 +474,12 @@ NIX
 
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then
         local luks_uuid
-        luks_uuid=$(get_uuid "${LUKS_PARTITION:-}") || \
-            die "The UUID of the encrypted partition ${LUKS_PARTITION:-(none is set)} cannot be read, and without it the new system would not find its root. configuration.nix is as it was. Check that the disk is connected and run ./install.sh --resume."
+        if ! luks_uuid=$(get_uuid "${LUKS_PARTITION:-}"); then
+            if [[ "${DRY_RUN:-0}" != "1" ]]; then
+                die "The UUID of the encrypted partition ${LUKS_PARTITION:-(none is set)} cannot be read, and without it the new system would not find its root. configuration.nix is as it was. Check that the disk is connected and run ./install.sh --resume."
+            fi
+            luks_uuid="uuid-of-the-encrypted-partition"    # a dry run has made none
+        fi
         cat << NIX
 
   # LUKS encryption

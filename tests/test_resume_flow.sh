@@ -55,7 +55,7 @@ echo "=== What main does with the result of the scan ==="
 # _main <code of the scan> <found partition> [more stubs] — the real main in resume
 # mode. The disk was /dev/sda when the config was written and it is /dev/sdb now.
 _main() {
-    _installer "is_root() { ${ROOT:-true}; }; init_dialog() { :; }
+    _installer "is_root() { ${ROOT:-true}; }; init_dialog() { :; }; has_terminal() { :; }
         detect_esp() { ESP_PARTITIONS=(/dev/sdb1); }
         detect_installed_oses() { declare -gA DETECTED_OSES=(${OSES:-}); serialize_detected_oses; }
         try_resume_from_disk() {

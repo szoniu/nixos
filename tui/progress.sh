@@ -332,8 +332,11 @@ screen_progress() {
     if [[ -n "${kept}" ]]; then
         kept="\n\nThe configuration.nix that was there before is kept as\n${kept}What you have changed in it is not in the new one."
     fi
-    dialog_msgbox "Complete" \
-        "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}"
+    # A dry run has its own last window (run_post_install). Esc on this one is no error.
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        dialog_msgbox "Complete" \
+            "NixOS has been installed successfully!\n\nRemove the installation media and reboot.${kept}\n\nLog file: ${LOG_FILE}" || true
+    fi
     return "${TUI_NEXT}"
 }
 
