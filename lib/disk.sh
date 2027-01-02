@@ -364,6 +364,47 @@ _partition_number() {
     echo "${part#"${disk}"}"
 }
 
+# _ntfs_fits <partition> <bytes> — Is the filesystem not bigger than that already? More than the partition
+# has is no such size: ntfsresize is the one that refuses it.
+_ntfs_fits() {
+    local said size device
+    said=$(LC_ALL=C ntfsresize --info --force --no-action "$1" 2>/dev/null) || return 1
+    size=$(sed -n 's/^Current volume size: *\([0-9]*\) bytes.*/\1/p' <<< "${said}" | head -1)
+    device=$(sed -n 's/^Current device size: *\([0-9]*\) bytes.*/\1/p' <<< "${said}" | head -1)
+    [[ -n "${size}" && -n "${device}" ]] && (( size > 0 && size <= $2 && $2 <= device ))
+}
+
+# ntfs_not_ready <partition> [bytes] — Why Windows has to have its turn first; nothing when it may be
+# shrunk, or is not bigger than that already
+#
+# ntfsresize asks for none of it. It opens the volume without looking whether Windows sleeps on it (with
+# Fast Startup, which is on unless somebody has switched it off, every shutdown is that) or was cut off,
+# and --force, without which it asks a question nobody sees, hides the mark that chkdsk is due. Windows
+# then wakes up with what it remembers of a bigger partition. ntfs-3g.probe is in the same package and
+# refuses such a volume like a mount for writing does. Writes nothing.
+ntfs_not_ready() {
+    local rc=0 said
+    # Mounted by the live medium, and that one's lock is in the way. Asked again when it is unmounted.
+    if _device_in_use "$1"; then return 0; fi
+    ntfs-3g.probe --readwrite "$1" >> "${LOG_FILE}" 2>&1 || rc=$?
+    case "${rc}" in
+        0) ;;
+        14|15)  # hibernated or kept in its cache | cut off
+            echo "Windows is not shut down: it is hibernated, was shut down with Fast Startup on, or was cut off. Start Windows, run in it: shutdown /s /t 0"
+            return 0 ;;
+        13) echo "the filesystem has errors. Start Windows, run in it: chkdsk /f, restart it, then: shutdown /s /t 0"; return 0 ;;
+        *)  echo "cannot tell whether Windows has finished with it (ntfs-3g.probe: ${rc})"; return 0 ;;
+    esac
+    # Without --force: a chkdsk that is due, or clusters that do not add up, as after a power cut in
+    # the middle of shrinking
+    if ! said=$(LC_ALL=C ntfsresize --info --no-action "$1" 2>&1); then
+        # ntfsresize leaves that mark itself. After a power cut behind it only the table is left to do.
+        if [[ -n "${2:-}" ]] && _ntfs_fits "$1" "$2"; then return 0; fi
+        echo "${said}" >> "${LOG_FILE}"
+        echo "Windows has to check the filesystem first. Start Windows, run in it: chkdsk /f, restart it, then: shutdown /s /t 0"
+    fi
+}
+
 # disk_plan_shrink — Add shrink actions to DISK_ACTIONS[]
 # Requires: SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 # 1 when it must not be done, the reason in _SHRINK_REFUSED
@@ -386,6 +427,11 @@ disk_plan_shrink() {
         return 1
     fi
 
+    # Before anything is asked about its size: that is not to be trusted either
+    if [[ "${fstype}" == "ntfs" && "${DRY_RUN:-0}" != "1" ]]; then
+        _SHRINK_REFUSED=$(ntfs_not_ready "${part}" "$(( (new_size - 1) * 1048576 ))")
+        if [[ -n "${_SHRINK_REFUSED}" ]]; then return 1; fi
+    fi
     # The wizard does not offer less, but the size can come from a file somebody has edited
     local used_mib margin=1024
     used_mib=$(disk_get_partition_used_mib "${part}" "${fstype}")
@@ -408,15 +454,19 @@ size=$(( (size + 1048575) / 1048576 ))
             # In bytes: M is a million here. 1 MiB less than the partition, which has a copy of the
             # boot sector behind the filesystem.
             local ntfs_size=$(( (new_size - 1) * 1048576 ))
-            # A trial first: against the real layout, and it changes nothing when it says no
-            disk_plan_add "Validate NTFS shrink on ${part} (dry-run)" \
-                ntfsresize --no-action --force --size "${ntfs_size}" "${part}"
-            # shellcheck disable=SC2016
-            disk_plan_add "Shrink NTFS filesystem on ${part}" \
-                bash -c 'set -eu; part="$1" new=$(( $2 - 1 ))
+            if [[ "${DRY_RUN:-0}" != "1" ]] && _ntfs_fits "${part}" "${ntfs_size}"; then
+                einfo "The filesystem on ${part} is small enough already"
+            else
+                # A trial first: against the real layout, and it changes nothing when it says no
+                disk_plan_add "Validate NTFS shrink on ${part} (dry-run)" \
+                    ntfsresize --no-action --force --size "${ntfs_size}" "${part}"
+                # shellcheck disable=SC2016
+                disk_plan_add "Shrink NTFS filesystem on ${part}" \
+                    bash -c 'set -eu; part="$1" new=$(( $2 - 1 ))
 ntfsresize --force --size "$3" "${part}"
 size=$(LC_ALL=C ntfsresize --info --force --no-action "${part}" 2>/dev/null | sed -n "s/.*urrent volume size: *\([0-9]*\) bytes.*/\1/p" | head -1)
 '"${read_back}" _ "${part}" "${new_size}" "${ntfs_size}"
+            fi
             ;;
         ext4)
             # 1 means "errors corrected", as after a power cut in the middle of this, and 2
@@ -723,6 +773,11 @@ disk_execute_plan() {
 
     # Clean up any leftover mounts from previous installation attempts
     cleanup_target_disk
+    # What the live medium had mounted could not be asked before
+    if [[ "${DRY_RUN:-0}" != "1" && "${PARTITION_SCHEME:-auto}" == "dual-boot" && -n "${SHRINK_PARTITION:-}" && "${SHRINK_PARTITION_FSTYPE:-}" == "ntfs" ]]; then
+        local not_ready; not_ready=$(ntfs_not_ready "${SHRINK_PARTITION}" "$(( (SHRINK_NEW_SIZE_MIB - 1) * 1048576 ))")
+        if [[ -n "${not_ready}" ]]; then die "Refusing to shrink ${SHRINK_PARTITION}: ${not_ready}. Nothing has been changed"; fi
+    fi
     _refuse_busy_mapping
     # The name is free now, so what appears under it later is ours
     if [[ "${ENCRYPTION:-none}" == "luks" ]]; then _LUKS_OPENED=1; fi

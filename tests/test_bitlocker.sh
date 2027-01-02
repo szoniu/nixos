@@ -77,6 +77,16 @@ assert_eq "called NTFS, but it is BitLocker: not on the list" "zz3" "$( (
     _is_bitlocker() { [[ "$1" == /dev/zz2 ]]; }; dialog_radiolist() { shift; printf '%s\n' "$@" | grep '^/dev/' | sed 's|/dev/||' | paste -sd' ' - >&3; return 1; }
     declare -gA DETECTED_OSES=(); _shrink_wizard /dev/zz /dev/zz1 3>&1 >/dev/null 2>&1 ) )"
 
+echo "=== Nor is a Windows that is not shut down (void#58) ==="
+# _asks <what ntfs-3g.probe says> — Is the size asked for? Or what is said instead
+_asks() { ( lsblk() { printf 'zz disk\nzz3 100G ntfs\n'; }; _partition_number() { echo 3; }; _is_bitlocker() { return 1; }; PROBE="$1"; DRY_RUN=0
+    ntfs-3g.probe() { return "${PROBE}"; }; ntfsresize() { echo "You might resize at 30000000000 bytes or 30000 MB (freeing 70000 MB)."; }; dialog_yesno() { return 0; }
+    disk_get_partition_size_mib() { echo 100000; }; dialog_radiolist() { echo /dev/zz3; }; dialog_inputbox() { echo "size" >&3; return 1; }
+    dialog_msgbox() { if [[ "$2" == *"cannot be shrunk now"*"not shut down"* ]]; then echo "refused" >&3; fi; }
+    declare -gA DETECTED_OSES=(); _shrink_wizard /dev/zz /dev/zz1 3>&1 >/dev/null 2>&1 ) | paste -sd' ' -; }
+assert_eq "shut down: the size is asked for" "size" "$(_asks 0)"
+assert_eq "hibernated, or Fast Startup: says so and goes back" "refused" "$(_asks 14)"
+
 echo ""
 echo "=== Results ==="
 echo "Passed: ${PASS}"

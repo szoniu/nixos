@@ -72,12 +72,18 @@ printf '#!/bin/sh\necho "Block count:              ${EXT4_BLOCKS:-7680000}"\nech
 cat > "${STUBS}/ntfsresize" <<STUB
 #!/bin/sh
 echo "ntfsresize \$*" >> "${DONE}"
+case "\$NTFS_STATE \$*" in
+    "due "*--force*) ;;
+    "due "*)         echo "Volume is scheduled for check."; exit 1 ;;
+esac
 case "\$*" in
-    *--info*)      echo "Current volume size: \${NTFS_BYTES:-30000000000} bytes (30000 MB)" ;;
+    *--info*)      echo "Current volume size: \$(if grep -q -e '--force --size' "${DONE}"; then echo "\${NTFS_BYTES:-30000000000}"; else echo "\${NTFS_BEFORE:-63000000000}"; fi) bytes (30000 MB)"; echo "Current device size: \${NTFS_DEVICE:-63780683776} bytes (63781 MB)" ;;
     *--no-action*) [ -z "\$NTFS_REFUSES" ] || exit 1 ;;
 esac
 STUB
-chmod +x "${STUBS}/ntfsresize"
+# 14: Windows sleeps on it (also with Fast Startup) or was cut off, 15: cut off, 13: errors, 127: not there
+printf '#!/bin/sh\nexit "${PROBE_SAYS:-0}"\n' > "${STUBS}/ntfs-3g.probe"
+chmod +x "${STUBS}/ntfsresize" "${STUBS}/ntfs-3g.probe"
 # A btrfs on two disks, this partition being the second device of it
 cat > "${STUBS}/btrfs" <<STUB
 #!/bin/sh
@@ -102,6 +108,8 @@ chmod +x "${STUBS}"/*
 export PATH="${STUBS}:${PATH}"
 
 cleanup_target_disk() { : > "${TEST_TMPDIR}/let-go"; }
+# With MOUNTED the live medium has the partition mounted until then
+_device_in_use() { [[ -n "${MOUNTED:-}" && ! -e "${TEST_TMPDIR}/let-go" ]]; }
 wait_for_block_device() { return 0; }
 sleep() { :; }
 disk_get_partition_used_mib() { echo "${USED_MIB:-1000}"; }
@@ -333,8 +341,24 @@ assert_eq "nothing was run, and it says why" "${_before} 0 1" "$(_says BitLocker
 assert_eq "less than what is used and 1 GiB: stops" "ABORTED" "$(export USED_MIB=28977; _run full)"
 assert_eq "nothing was run, and it says why" "${_before} 0 1" "$(_says "used space 28977 MiB")"
 assert_eq "exactly that much is enough" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS=" "$(export USED_MIB=28976; _run full)"
-assert_eq "NTFS: first a trial, then the size, then it is read back" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS= trial real info" \
+assert_eq "NTFS: first whether Windows is done with it, a trial, then the size, then it is read back" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS= info info info trial real info" \
     "$(export SHRINK_FS=ntfs; _run full) $(sed -n 's/^ntfsresize .*--info.*/info/p; s/^ntfsresize --no-action .*/trial/p; s/^ntfsresize --force --size.*/real/p' "${DONE}" | paste -sd' ' -)"
+# ntfsresize does not ask whether Windows sleeps on it or was cut off, and --force hides that chkdsk is due (void#58)
+_state() { echo "$(_disk full; export SHRINK_FS=ntfs PROBE_SAYS="$1" NTFS_STATE="$2"; _run full) $(grep -c -- '--size' "${DONE}" || true) $(_says "$3" | rev | cut -d' ' -f1)"; }
+for _case in "14||not shut down" "15||not shut down" "13||chkdsk" "127||cannot tell" "0|due|chkdsk"; do
+    IFS='|' read -r _p _s _why <<< "${_case}"
+    assert_eq "NTFS, probe ${_p} ${_s}: stops before anything is resized and says why" "ABORTED 0 1" "$(_state "${_p}" "${_s}" "${_why}")"
+    assert_eq "…and the table is as it was" "${_before}" "$(_sizes)"
+done
+# What the live medium has mounted is asked when it is unmounted
+assert_eq "mounted, and Windows sleeps on it: stops before anything is resized, the table is as it was" "ABORTED 0 ${_before} 1" \
+    "$(_disk full; export MOUNTED=1 SHRINK_FS=ntfs PROBE_SAYS=14 NON_INTERACTIVE=1; _run full) $(grep -c -- '--size' "${DONE}" || true) $(_sizes) $(grep -c 'Refusing to shrink.*not shut down.*Nothing has been changed' "${TEST_TMPDIR}/out" || true)"
+assert_eq "mounted, and Windows is shut down: goes on" "1" "$( (_disk full; export MOUNTED=1 SHRINK_FS=ntfs NON_INTERACTIVE=1; _run full) >/dev/null; grep -c '^ntfsresize --force --size' "${DONE}" || true)"
+assert_eq "more than the partition has is not small enough: left for ntfsresize to refuse" "2" \
+    "$( (_disk full; export SHRINK_FS=ntfs NTFS_BEFORE=20000000000 NTFS_DEVICE=20000000000 NON_INTERACTIVE=1; _run full) >/dev/null; grep -c -- '--size' "${DONE}" || true)"
+# ntfsresize leaves "chkdsk is due" itself: after a power cut behind it only the table is left to do
+_disk full
+assert_eq "NTFS small enough already, by an earlier try: goes on without touching it" "mkfs.ext4 dysk2|ROOT=dysk2 LUKS= 0 1" "$(export SHRINK_FS=ntfs NTFS_STATE=due NTFS_BEFORE=30000000000 NON_INTERACTIVE=1; _run full | sed "s|${TEST_TMPDIR}/||g") $(grep -c -- '--size' "${DONE}" || true) $(_sizes | grep -c '30000M\|61440000\|30000' || true)"
 # An M of ntfsresize is a million bytes, so close to what is used the wizard said yes and it said no.
 # One MiB less than the partition, for the copy of the boot sector behind the filesystem.
 assert_eq "both times the size in bytes, 1 MiB less than the partition" "--size 31456231424" "$( (export SHRINK_FS=ntfs; _run full) >/dev/null; grep -o -- '--size [^ ]*' "${DONE}" | sort -u | paste -sd' ' -)"

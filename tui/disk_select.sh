@@ -138,6 +138,11 @@ Are you sure you want to shrink this partition?" "defaultno" \
 
     # NTFS-specific warning
     if [[ "${selected_fstype}" == "ntfs" ]]; then
+        local not_ready; not_ready=$(ntfs_not_ready "${selected_part}")
+        if [[ -n "${not_ready}" ]]; then
+            dialog_msgbox "Windows First" "${selected_part} cannot be shrunk now: ${not_ready}\n\nNothing has been changed. Then start this medium again." || true
+            return "${TUI_BACK}"
+        fi
         dialog_msgbox "NTFS Warning" \
             "Before shrinking an NTFS partition:\n\n\
 1. Disable Windows Fast Startup\n\
